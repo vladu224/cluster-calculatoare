@@ -37,6 +37,21 @@ services:
       postgres:
         condition: service_healthy
 
+  cluster:
+    build:
+      context: .
+      dockerfile: services/cluster/Dockerfile
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/cluster_db
+      AUTH_TARGET: auth:50051
+    volumes:
+      - ./services/cluster/app:/code/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      auth:
+        condition: service_started
+
   gateway:
     image: nginx:alpine
     ports:
