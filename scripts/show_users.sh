@@ -1,0 +1,1 @@
+docker compose exec postgres psql -U admin -d auth_db -c "SELECT uid, username, role, is_active FROM users;"
