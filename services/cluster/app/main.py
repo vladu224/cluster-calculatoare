@@ -1,8 +1,10 @@
 from fastapi import Depends, FastAPI
 
+from app.routers import stations
 from app.security import CurrentUser, get_current_user
 
 app = FastAPI(title="Cluster Service", root_path="/api/cluster")
+app.include_router(stations.router)
 
 
 @app.get("/health")
