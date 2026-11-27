@@ -37,15 +37,15 @@ services:
       postgres:
         condition: service_healthy
 
-  cluster:
+  manager:
     build:
       context: .
-      dockerfile: services/cluster/Dockerfile
+      dockerfile: services/manager/Dockerfile
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/cluster_db
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/manager_db
       AUTH_TARGET: auth:50051
     volumes:
-      - ./services/cluster/app:/code/app
+      - ./services/manager/app:/code/app
     depends_on:
       postgres:
         condition: service_healthy

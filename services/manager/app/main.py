@@ -1,18 +1,18 @@
 from fastapi import Depends, FastAPI
 
-from app.routers import stations, groups
+from app.routers import clusters, computers
 from app.security import CurrentUser, get_current_user
 
-app = FastAPI(title="Cluster Service", root_path="/api/cluster")
-app.include_router(stations.router)
-app.include_router(groups.router)
+app = FastAPI(title="Manager Service", root_path="/api/manager")
+app.include_router(computers.router)
+app.include_router(clusters.router)
 
 
 @app.get("/health")
 def health():
     return {
         "status": "ok",
-        "service": "cluster"
+        "service": "manager"
     }
 
 @app.get("/me")
