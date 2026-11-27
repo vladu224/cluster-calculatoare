@@ -6,6 +6,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.models import ComputerStatus
 
 
+class Link(BaseModel):
+    href: str
+
+
 class ComputerIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     hostname: str = Field(min_length=1, max_length=255)
@@ -24,6 +28,12 @@ class ComputerOut(BaseModel):
     status: ComputerStatus
     last_seen_at: datetime | None
     created_at: datetime
+    links: dict[str, Link]
+
+
+class ComputerList(BaseModel):
+    items: list[ComputerOut]
+    links: dict[str, Link]
 
 
 class ClusterIn(BaseModel):
@@ -38,6 +48,7 @@ class ClusterComputerOut(BaseModel):
     name: str
     hostname: str
     status: ComputerStatus
+    links: dict[str, Link]
 
 
 class ClusterOut(BaseModel):
@@ -47,10 +58,16 @@ class ClusterOut(BaseModel):
     name: str
     description: str | None
     created_at: datetime
+    links: dict[str, Link]
 
 
 class ClusterDetail(ClusterOut):
     computers: list[ClusterComputerOut]
+
+
+class ClusterList(BaseModel):
+    items: list[ClusterOut]
+    links: dict[str, Link]
 
 
 class ClusterComputersAdd(BaseModel):
