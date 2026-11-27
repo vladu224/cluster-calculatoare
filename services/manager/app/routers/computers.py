@@ -66,7 +66,7 @@ def get_computer(
     return get_computer_or_404(db, computer_id)
 
 
-@router.put("/{computer_id}", response_model=ComputerOut)
+@router.put("/{computer_id}", status_code=204)
 def replace_computer(
     computer_id: uuid.UUID,
     body: ComputerIn,

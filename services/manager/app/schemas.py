@@ -24,3 +24,34 @@ class ComputerOut(BaseModel):
     status: ComputerStatus
     last_seen_at: datetime | None
     created_at: datetime
+
+
+class ClusterIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    description: str | None = None
+
+
+class ClusterComputerOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    hostname: str
+    status: ComputerStatus
+
+
+class ClusterOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    description: str | None
+    created_at: datetime
+
+
+class ClusterDetail(ClusterOut):
+    computers: list[ClusterComputerOut]
+
+
+class ClusterComputersAdd(BaseModel):
+    computer_ids: list[uuid.UUID] = Field(min_length=1)

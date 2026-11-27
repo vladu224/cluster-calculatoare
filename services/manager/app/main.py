@@ -2,12 +2,12 @@ from fastapi import Depends, FastAPI
 from sqlalchemy import text
 
 from app.database import SessionLocal
-from app.routers import computers
+from app.routers import computers, clusters
 from app.security import CurrentUser, get_current_user
 
 app = FastAPI(title="Manager Service", root_path="/api/manager")
 app.include_router(computers.router)
-
+app.include_router(clusters.router)
 
 
 @app.get("/health")
