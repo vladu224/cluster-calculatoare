@@ -31,3 +31,30 @@ class StationOut(BaseModel):
     status: StationStatus
     last_seen_at: datetime | None
     created_at: datetime
+
+
+class GroupCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    description: str | None = None
+
+
+class GroupUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    description: str | None = None
+
+
+class GroupOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    description: str
+    created_at: datetime
+
+
+class GroupDetail(GroupOut):
+    stations: list[StationOut]
+
+
+class GroupStationsAdd(BaseModel):
+    station_ids: list[uuid.UUID] = Field(min_length=1) 

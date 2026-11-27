@@ -51,7 +51,7 @@ def get_station(station_id: uuid.UUID, admin: CurrentUser = Depends(require_admi
 @router.patch("/{station_id}", response_model=StationOut)
 def update_station(
     station_id: uuid.UUID,
-    body: StationCreate,
+    body: StationUpdate,
     admin: CurrentUser = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
