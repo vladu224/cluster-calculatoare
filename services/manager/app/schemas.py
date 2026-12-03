@@ -33,6 +33,10 @@ class ComputerOut(BaseModel):
 
 class ComputerList(BaseModel):
     items: list[ComputerOut]
+    page: int
+    items_per_page: int
+    total_items: int
+    total_pages: int
     links: dict[str, Link]
 
 
@@ -67,6 +71,10 @@ class ClusterDetail(ClusterOut):
 
 class ClusterList(BaseModel):
     items: list[ClusterOut]
+    page: int
+    items_per_page: int
+    total_items: int
+    total_pages: int
     links: dict[str, Link]
 
 

@@ -9,6 +9,7 @@ from app.links import computer_url, computers_url
 from app.models import Computer
 from app.schemas import ComputerIn, ComputerOut, ComputerList, Link
 from app.security import CurrentUser, require_admin
+from app.pagination import PageParams, page_params, fetch_page, total_pages
 
 router = APIRouter(prefix="/computers", tags=["computers"])
 
@@ -43,13 +44,19 @@ def find_by_name(db: Session, name: str) -> Computer | None:
 
 @router.get("", response_model=ComputerList)
 def list_computers(
+    params: PageParams = Depends(page_params),
     admin: CurrentUser = Depends(require_admin),
     db: Session = Depends(get_db)
 ):
-    computers = db.scalars(select(Computer).order_by(Computer.name)).all()
+    query = select(Computer).order_by(Computer.name)
+    computers, total = fetch_page(db, query, params)
 
     return ComputerList(
         items=[to_computer_out(computer) for computer in computers],
+        page=params.page,
+        items_per_page=params.items_per_page,
+        total_items=total,
+        total_pages=total_pages(total, params.items_per_page),
         links={"self": Link(href=computers_url())},
     )
 

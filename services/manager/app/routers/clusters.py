@@ -9,6 +9,7 @@ from app.links import cluster_url, clusters_url, computer_url
 from app.models import Cluster, Computer
 from app.schemas import ClusterComputerOut, ClusterComputersAdd, ClusterDetail, ClusterIn, ClusterList, ClusterOut, Link
 from app.security import CurrentUser, require_admin
+from app.pagination import PageParams, page_params, fetch_page, total_pages
 
 router = APIRouter(prefix="/clusters", tags=["clusters"])
 
@@ -63,10 +64,20 @@ def find_by_name(db: Session, name: str) -> Cluster | None:
 
 
 @router.get("", response_model=ClusterList)
-def list_clusters(admin: CurrentUser = Depends(require_admin), db: Session = Depends(get_db)):
-    clusters = db.scalars(select(Cluster).order_by(Cluster.name)).all()
+def list_clusters(
+    params: PageParams = Depends(page_params),
+    admin: CurrentUser = Depends(require_admin),
+    db: Session = Depends(get_db)
+):
+    query = select(Cluster).order_by(Cluster.name)
+    clusters, total = fetch_page(db, query, params)
+
     return ClusterList(
         items=[to_cluster_out(cluster) for cluster in clusters],
+        page=params.page,
+        items_per_page=params.items_per_page,
+        total_items=total,
+        total_pages=total_pages(total, params.items_per_page),
         links={"self": Link(href=clusters_url())},
     )
 
