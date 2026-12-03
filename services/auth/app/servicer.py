@@ -12,7 +12,6 @@ ROLE_TO_PROTO = {
     Role.ADMINISTRATOR: auth_pb2.ADMINISTRATOR,
     Role.MAINTAINER: auth_pb2.MAINTAINER,
 }
-PROTO_TO_ROLE = {proto: role for role, proto in ROLE_TO_PROTO.items()}
 
 MAX_PASSWORD_BYTES = 72
 
@@ -69,14 +68,13 @@ class AuthServicer(auth_pb2_grpc.AuthServiceServicer):
         username = request.username.strip()
         if not username:
             context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Username is required")
-        if request.role not in PROTO_TO_ROLE:
-            context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Role must be ADMINISTRATOR or MAINTAINER")
-
+        
         with SessionLocal() as db:
-            if db.scalar(select(User).where(User.username == username)) is not None:
+            existing = db.scalar(select(User).where(User.username == username))
+            if existing is not None:
                 context.abort(grpc.StatusCode.ALREADY_EXISTS, "Username already exists")
 
-            db.add(User(username=username, role=PROTO_TO_ROLE[request.role], password=None, is_active=False))
+            db.add(User(username=username, password=None, role=Role.MAINTAINER, is_active=False))
             db.commit()
 
         return auth_pb2.OperationResponse(success=True, message=f"User '{username}' created")

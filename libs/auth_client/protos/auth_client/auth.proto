@@ -45,7 +45,6 @@ message UserList {
 message CreateUserRequest {
   string token = 1;
   string username = 2;
-  Role role = 3;
 }
 
 message DeactivateUserRequest {
