@@ -29,8 +29,10 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/auth_db
       JWT_SECRET: ${JWT_SECRET}
+      CORS_ORIGIN: http://localhost:5173
     ports:
       - "50051:50051"
+      - "8081:8081"
     volumes:
       - ./services/auth/app:/code/app
     depends_on:

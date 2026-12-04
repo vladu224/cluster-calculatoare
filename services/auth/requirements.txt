@@ -5,3 +5,5 @@ bcrypt
 pyjwt
 uuid6
 watchfiles
+sonora
+waitress
