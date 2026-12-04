@@ -14,6 +14,18 @@ services:
       interval: 5s
       retries: 10
 
+  mongo:
+    image: mongo:8
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodata:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "try { rs.status().ok } catch (error) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }).ok }"]
+      interval: 5s
+      retries: 10
+
   rabbitmq:
     image: rabbitmq:3-management
     environment:
@@ -44,12 +56,12 @@ services:
       context: .
       dockerfile: services/manager/Dockerfile
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/manager_db
+      MONGO_URL: mongodb://mongo:27017/?replicaSet=rs0
       AUTH_TARGET: auth:50051
     volumes:
       - ./services/manager/app:/code/app
     depends_on:
-      postgres:
+      mongo:
         condition: service_healthy
       auth:
         condition: service_started
@@ -65,3 +77,4 @@ services:
 
 volumes:
   pgdata:
+  mongodata:

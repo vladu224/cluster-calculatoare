@@ -1,23 +1,24 @@
-from fastapi import Depends, FastAPI
-from sqlalchemy import text
+from contextlib import asynccontextmanager
 
-from app.database import SessionLocal
+from fastapi import Depends, FastAPI
+
+from app.database import create_indexes, db
 from app.links import API_ROOT
-from app.routers import computers, clusters
 from app.security import CurrentUser, get_current_user
 
 
-app = FastAPI(title="Manager Service", root_path=API_ROOT)
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    create_indexes()
+    yield
 
-app.include_router(computers.router)
-app.include_router(clusters.router)
+
+app = FastAPI(title="Manager Service", root_path=API_ROOT, lifespan=lifespan)
 
 
 @app.get("/health")
 def health():
-    with SessionLocal() as db:
-        db.execute(text("SELECT 1"))
-        
+    db.command("ping")        
     return {
         "status": "ok",
         "service": "manager"
@@ -27,7 +28,6 @@ def health():
 @app.get("/me")
 def me(user: CurrentUser = Depends(get_current_user)):
     return {
-        "id": user.id,
-        "username": user.username,
-        "role": user.role
+        "id": str(user.id),
+        "role": user.role.value
     }
