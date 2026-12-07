@@ -7,9 +7,18 @@ from app.links import computer_url, computers_url
 from app.pagination import PageParams, fetch_page, page_links, page_params, total_pages
 from app.schemas import ComputerIn, ComputerList, ComputerOut, Link
 from app.security import require_admin
+from app.dependencies import require_json
 
 
-router = APIRouter(prefix="/computers", tags=["computers"], dependencies=[Depends(require_admin)])
+router = APIRouter(
+    prefix="/computers",
+    tags=["computers"],
+    dependencies=[Depends(require_admin)],
+    responses={
+        401: {"description": "Missing or invalid token"},
+        403: {"description": "Administrator role required"},
+    },
+)
 
 
 def to_computer_out(computer: dict) -> ComputerOut:
@@ -43,9 +52,9 @@ def get_scripts_or_422(id_script: list[str]) -> list[ObjectId]:
     for value in id_script:
         script_id = to_object_id(value)
         if script_id is None:
-            raise HTTPException(422, f"Invalid script id: {script_id}")
+            raise HTTPException(422, f"Invalid script id: {value}")
 
-        script = db.scripts.find_one({"_id", script_id})
+        script = db.scripts.find_one({"_id": script_id})
         if script is None:
             raise HTTPException(422, f"Script {value} does not exist")
 
@@ -68,7 +77,10 @@ def build_document(
     return document
 
 
-@router.get("", response_model=ComputerList)
+@router.get(
+    "",
+    response_model=ComputerList
+)
 def list_computers(
     params: PageParams = Depends(page_params)
 ):
@@ -88,7 +100,16 @@ def list_computers(
     )
 
 
-@router.post("", status_code=201, response_model=ComputerOut)
+@router.post(
+    "",
+    status_code=201,
+    response_model=ComputerOut,
+    dependencies=[Depends(require_json)],
+    responses={
+        409: {"description": "IP or hostname already in use"},
+        415: {"description": "Content-Type must be application/json"},
+    }    
+)
 def create_computer(
     body: ComputerIn,
     response: Response
@@ -101,17 +122,32 @@ def create_computer(
     except DuplicateKeyError:
         raise HTTPException(409, "IP or hostname already in use")
 
-    response.headers["Location"] = computers_url(str(result.inserted_id))
+    response.headers["Location"] = computer_url(str(result.inserted_id))
     return to_computer_out(document)
 
 
-@router.get("/{computer_id}", response_model=ComputerOut)
+@router.get(
+    "/{computer_id}",
+    response_model=ComputerOut,
+    responses={
+        404: {"description": "Computer not found"}
+    }
+)
 def get_computer(computer_id: str):
     computer = get_computer_or_404(computer_id)
     return to_computer_out(computer)
 
 
-@router.put("/{computer_id}")
+@router.put(
+    "/{computer_id}",
+    dependencies=[Depends(require_json)],
+    responses={
+        201: {"description": "Computer created"},
+        204: {"description": "Computer replaced"},
+        409: {"description": "IP or hostname already in use"},
+        415: {"description": "Content-Type must be application/json"},
+    },
+)
 def replace_computer(
     computer_id: str,
     body: ComputerIn,
@@ -122,14 +158,14 @@ def replace_computer(
 
     existing = db.computers.find_one({"_id": object_id})
     user_ids = []
-    if existing is None:
+    if existing is not None:
         user_ids = existing["id_users"]
 
     script_ids = get_scripts_or_422(body.id_script)
     document = build_document(body, script_ids, user_ids)
 
     try:
-        db.computers.replace_one({"_id": object_id}, document)
+        db.computers.replace_one({"_id": object_id}, document, upsert=True)
     except DuplicateKeyError:
         raise HTTPException(409, "IP or hostname already in use")
 
@@ -138,7 +174,11 @@ def replace_computer(
     return Response(status_code=204)
 
 
-@router.delete("/{computer_id}", status_code=204)
+@router.delete(
+    "/{computer_id}",
+    status_code=204,
+    responses={404: {"description": "Computer not found"}},
+)
 def delete_computer(
     computer_id: str
 ):

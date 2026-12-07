@@ -26,14 +26,6 @@ services:
       interval: 5s
       retries: 10
 
-  rabbitmq:
-    image: rabbitmq:3-management
-    environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
-    ports:
-      - "15673:15672"
-
   auth:
     build:
       context: .
