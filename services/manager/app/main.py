@@ -5,7 +5,7 @@ from fastapi import Depends, FastAPI
 from app.database import create_indexes, db
 from app.links import API_ROOT
 from app.security import CurrentUser, get_current_user
-from app.routers import computers
+from app.routers import computers, clusters
 
 
 @asynccontextmanager
@@ -17,6 +17,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Manager Service", root_path=API_ROOT, lifespan=lifespan)
 
 app.include_router(computers.router)
+app.include_router(clusters.router)
 
 
 @app.get("/health")
