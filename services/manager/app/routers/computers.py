@@ -1,13 +1,16 @@
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pymongo.errors import DuplicateKeyError
+from uuid import UUID
 
-from app.database import db, to_object_id, to_strings
+from app.database import db, to_object_id, to_strings, client
 from app.links import computer_url, computers_url
 from app.pagination import PageParams, fetch_page, page_links, page_params, total_pages
-from app.schemas import ComputerIn, ComputerList, ComputerOut, Link
+from app.schemas import ComputerIn, ComputerList, ComputerOut, Link, AssignmentIn
 from app.security import require_admin
 from app.dependencies import require_json
+from app.assignments import get_or_create_user
+
 
 
 router = APIRouter(
@@ -197,6 +200,86 @@ def delete_computer(
     computer = get_computer_or_404(computer_id)
 
     db.computers.delete_one({"_id": computer["_id"]})
-    db.clusters.update_one({"id_comp": computer["_id"]}, {"$pull": {"id_comp", computer["_id"]}})
+    db.clusters.update_one(
+        {"id_comp": computer["_id"]},
+        {"$pull": {"id_comp", computer["_id"]}}
+    )
+    db.users.update_many(
+        {"id_comp_clust.id": computer["_id"]},
+        {"$pull": {"id_comp_clust": computer["_id"]}}
+    )
     
+    return Response(status_code=204)
+
+
+@router.put(
+    "/{computer_id}/users/{id_user_grpc}",
+    dependencies=[Depends(require_json)],
+    responses={
+        201: {"description": "Maintainer assigned"},
+        204: {"description": "Maintainer already assigned"},
+        404: {"description": "Computer not found"},
+        415: {"description": "Content-Type must be application/json"},
+    }
+)
+def assign_user_to_computer(
+    computer_id: str,
+    id_user_grpc: UUID,
+    body: AssignmentIn
+):
+    computer = get_computer_or_404(computer_id)
+
+    with client.start_session() as db:
+        with db.start_transaction():
+            user_id = get_or_create_user(str(id_user_grpc), body.username, db)
+
+            if user_id in computer["id_users"]:
+                return Response(status_code=204)
+
+            db.computers.update_one(
+                {"_id": computer["_id"]},
+                {"$push": {"id_users": user_id}},
+                session=db
+            )
+
+            db.users.update_one(
+                {"_id": user_id},
+                {"$push": {"id_comp_clust": {"_id": computer["_id"], "type": "computer"}}},
+                session=db,
+            )
+
+    return Response(status_code=201)
+
+
+@router.delete(
+    "/{computer_id}/users/{id_user_grpc}",
+    status_code=204,
+    responses={
+        404: {"description": "Computer not found or maintainer not assigned"}
+    }
+)
+def unassign_user_from_computer(
+    computer_id: str,
+    id_user_grpc: UUID,
+):
+    computer = get_computer_or_404(computer_id)
+
+    user = db.users.find_one({"id_user_grpc": str(id_user_grpc)})
+    if user is None or user["_id"] not in computer["id_users"]:
+        raise HTTPException(404, "Maintainer doesn't exists or is not assigned to this computer")
+
+    with client.start_session() as db:
+        with db.start_transaction():
+            db.computers.update_one(
+                {"_id": computer["_id"]},
+                {"$pull": {"id_users": user["_id"]}},
+                session=db
+            )
+
+            db.users.update_one(
+                {"_id": user["_id"]},
+                {"$pull": {"id_comp_clust": {"_id": computer["_id"], "type": "computer"}}},
+                session=db
+            )
+
     return Response(status_code=204)

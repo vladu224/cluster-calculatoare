@@ -1,14 +1,16 @@
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pymongo.errors import DuplicateKeyError
+from uuid import UUID
 
-from app.database import db, to_object_id, to_strings
+from app.database import db, to_object_id, to_strings, client
 from app.dependencies import require_json
 from app.links import cluster_url, clusters_url
 from app.pagination import PageParams, fetch_page, page_links, page_params, total_pages
-from app.schemas import ClusterIn, ClusterList, ClusterOut, Link
+from app.schemas import ClusterIn, ClusterList, ClusterOut, Link, AssignmentIn
 from app.security import require_admin
 from app.routers.computers import get_computer_or_404
+from app.assignments import get_or_create_user
 
 
 router = APIRouter(
@@ -173,8 +175,13 @@ def replace_cluster(cluster_id: str, body: ClusterIn):
 )
 def delete_cluster(cluster_id: str):
     cluster = get_cluster_or_404(cluster_id)
-    object_id = cluster["_id"]
-    db.clusters.delete_one({"_id": object_id})
+    
+    db.clusters.delete_one({"_id": cluster["_id"]})
+    db.users.update_many(
+        {"id_comp_clust.id": cluster["_id"]},
+        {"$pull": {"id_comp_clust": {"_id": cluster["_id"], "type": "cluster"}}}
+    )
+
     return Response(status_code=204)
 
 
@@ -225,4 +232,77 @@ def remove_computer_from_cluster(
         raise HTTPException(404, "Computer not in this cluster")
 
     db.clusters.update_one({"_id": cluster["_id"]}, {"$pull": {"id_comp": computer["_id"]}})
+    return Response(status_code=204)
+
+
+@router.put(
+    "/{cluster_id}/users/{id_user_grpc}",
+    dependencies=[Depends(require_json)],
+    responses={
+        201: {"description": "Maintainer assigned"},
+        204: {"description": "Maintainer was already assigned"},
+        404: {"description": "Cluster not found"},
+        415: {"description": "Content-Type must be application/json"},
+    },
+)
+def assign_user_to_cluster(
+    cluster_id: str,
+    id_user_grpc: UUID,
+    body: AssignmentIn,
+):
+    cluster = get_cluster_or_404(cluster_id)
+
+    with client.start_session() as db:
+        with db.start_transaction():
+            user_id = get_or_create_user(str(id_user_grpc), body.username, db)
+
+            if user_id in cluster["id_users"]:
+                return Response(status_code=204)
+
+            db.clusters.update_one(
+                {"_id": cluster["_id"]},
+                {"$push": {"id_users": user_id}},
+                session=db
+            )
+
+            db.users.update_one(
+                {"_id": user_id},
+                {"$push": {"id_comp_clust": cluster["_id"], "type": "cluster"}},
+                session=db
+            )
+
+    return Response(status_code=201)
+
+
+@router.delete(
+    "/{cluster_id}/users/{id_user_grpc}",
+    status_code=204,
+    responses={
+        404: {"description": "Cluster not found or maintainer not assigned"}
+    },
+)
+def unassign_user_from_cluster(
+    cluster_id: str,
+    id_user_grpc: UUID,
+):
+    cluster = get_cluster_or_404(cluster_id)
+
+    user = db.users.find_one({"id_user_grpc": id_user_grpc})
+    if user is None or user["_id"] not in cluster["id_users"]:
+        raise HTTPException(404, "Maintainer not found or is not assigned to this cluster")
+
+    with client.start_session() as db:
+        with db.start_transaction():
+            db.clusters.update_one(
+                {"_id": cluster["_id"]},
+                {"$pull": {"id_users": user["_id"]}},
+                session=db
+            )
+
+            db.users.update_one(
+                {"_id": user["_id"]},
+                {"$pull": {"id_comp_clust": {"_id": cluster["_id"], "type": "cluster"}}},
+                session=db
+            )
+
     return Response(status_code=204)

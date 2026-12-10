@@ -48,3 +48,7 @@ class ClusterList(BaseModel):
     total_items: int
     total_pages: int
     links: dict[str, Link]
+
+
+class AssignmentIn(BaseModel):
+    username: str = Field(min_length=1)
