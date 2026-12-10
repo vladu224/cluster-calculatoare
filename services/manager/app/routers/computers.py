@@ -77,6 +77,13 @@ def build_document(
     return document
 
 
+def is_in_cluster(computer_id: ObjectId) -> bool:
+    cluster = db.clusters.find_one({"id_comp": computer_id})
+    if cluster is None:
+        return False
+    return True
+
+
 @router.get(
     "",
     response_model=ComputerList
@@ -162,6 +169,11 @@ def replace_computer(
         user_ids = existing["id_users"]
 
     script_ids = get_scripts_or_422(body.id_script)
+
+    if existing is not None and is_in_cluster(object_id):
+        if sorted(script_ids) != sorted(existing["id_script"]):
+            raise HTTPException(409, "Scripts of a computer in a cluster can only be changed at cluster level")
+
     document = build_document(body, script_ids, user_ids)
 
     try:
@@ -182,7 +194,9 @@ def replace_computer(
 def delete_computer(
     computer_id: str
 ):
-    object_id = to_object_id(computer_id)
     computer = get_computer_or_404(computer_id)
-    db.computers.delete_one({"_id": object_id})
+
+    db.computers.delete_one({"_id": computer["_id"]})
+    db.clusters.update_one({"id_comp": computer["_id"]}, {"$pull": {"id_comp", computer["_id"]}})
+    
     return Response(status_code=204)

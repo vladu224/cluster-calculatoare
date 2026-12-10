@@ -8,6 +8,7 @@ from app.links import cluster_url, clusters_url
 from app.pagination import PageParams, fetch_page, page_links, page_params, total_pages
 from app.schemas import ClusterIn, ClusterList, ClusterOut, Link
 from app.security import require_admin
+from app.routers.computers import get_computer_or_404
 
 
 router = APIRouter(
@@ -57,6 +58,18 @@ def build_document(
         "id_comp": computer_ids,
         "id_users": user_ids,
     }
+
+
+def has_same_scripts(
+    computer: dict,
+    cluster: dict
+) -> bool:
+    if len(cluster["id_comp"]) == 0:
+        return True
+
+    first_member = db.computers.find_one({"_id": cluster["id_comp"][0]})
+    return sorted(first_member["id_script"]) == sorted(computer["id_script"])
+
 
 
 @router.get(
@@ -162,4 +175,54 @@ def delete_cluster(cluster_id: str):
     cluster = get_cluster_or_404(cluster_id)
     object_id = cluster["_id"]
     db.clusters.delete_one({"_id": object_id})
+    return Response(status_code=204)
+
+
+@router.put(
+    "/{cluster_id}/computers/{computer_id}",
+    responses={
+        201: {"description": "Computer added to the cluster"},
+        204: {"description": "Computer was already in the cluster"},
+        404: {"description": "Cluster or computer not found"},
+        409: {"description": "Computer is in another cluster or has different scripts"}
+    },
+)
+def add_computer_to_cluster(
+    cluster_id: str,
+    computer_id: str,
+):
+    cluster = get_cluster_or_404(cluster_id)
+    computer = get_computer_or_404(computer_id)
+
+    computer_cluster = db.clusters.find_one({"id_comp": computer["_id"]})
+    if computer_cluster is not None:
+        if computer_cluster["_id"] == cluster["_id"]:
+            return Response(status_code=204)
+        raise HTTPException(409, "Computer already belongs to another cluster")
+
+    if not has_same_scripts(computer, cluster):
+        raise HTTPException(409, "Computer has different scripts than the cluster")
+
+    db.clusters.update_one({"_id": cluster["_id"]}, {"$push": {"id_comp": computer["_id"]}})
+    return Response(status_code=201)
+
+
+@router.delete(
+    "/{cluster_id}/computers/{computer_id}",
+    status_code=204,
+    responses={
+        404: {"description": "Cluster or computer not found, or computer not in the cluster"}
+    }
+)
+def remove_computer_from_cluster(
+    cluster_id: str,
+    computer_id: str
+):
+    cluster = get_cluster_or_404(cluster_id)
+    computer = get_computer_or_404(computer_id)
+
+    if computer["_id"] not in cluster["id_comp"]:
+        raise HTTPException(404, "Computer not in this cluster")
+
+    db.clusters.update_one({"_id": cluster["_id"]}, {"$pull": {"id_comp": computer["_id"]}})
     return Response(status_code=204)
