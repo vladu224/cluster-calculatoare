@@ -45,15 +45,7 @@ def create_user(client: AuthClient, state: ConsoleState) -> None:
         return
 
     username = input("Username: ").strip()
-    for index, role in enumerate(ROLE_CHOICES, start=1):
-        print(f" {index}. {role.value}")
-    choice = input("Role: ").strip()
-
-    if not choice.isdigit() or not 1 <= int(choice) <= len(ROLE_CHOICES):
-        print("Invalid role.")
-        return
-
-    print(client.create_user(token, username, ROLE_CHOICES[int(choice) - 1]))
+    print(client.create_user(token, username))
 
 def deactivate_user(client: AuthClient, state: ConsoleState) -> None:
     token = require_token(state)

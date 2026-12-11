@@ -2,9 +2,9 @@ import math
 from dataclasses import dataclass
 
 from fastapi import Query
-from sqlalchemy import Select, func, select
-from sqlalchemy.orm import Session
+from pymongo.collection import Collection
 
+from app.links import API_ROOT
 from app.schemas import Link
 
 
@@ -22,14 +22,14 @@ def page_params(
 
 
 def fetch_page(
-    db: Session,
-    query: Select,
-    params: PageParams,
-) -> tuple[list, int]:
-    total = db.scalar(select(func.count()).select_from(query.subquery()))
-    offset = (params.page - 1) * params.items_per_page
-    items = db.scalars(query.offset(offset).limit(params.items_per_page)).all()
-    return list(items), total
+    collection: Collection,
+    query: dict,
+    params: PageParams
+) -> tuple[list[dict], int]:
+    total = collection.count_documents(query)
+    skip = (params.page - 1) * params.items_per_page
+    items = list(collection.find(query).sort("_id").skip(skip).limit(params.items_per_page))
+    return items, total
 
 
 def total_pages(

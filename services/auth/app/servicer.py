@@ -12,7 +12,6 @@ ROLE_TO_PROTO = {
     Role.ADMINISTRATOR: auth_pb2.ADMINISTRATOR,
     Role.MAINTAINER: auth_pb2.MAINTAINER,
 }
-PROTO_TO_ROLE = {proto: role for role, proto in ROLE_TO_PROTO.items()}
 
 MAX_PASSWORD_BYTES = 72
 
@@ -27,17 +26,17 @@ def to_proto_user(user: User) -> auth_pb2.User:
 
 
 class AuthServicer(auth_pb2_grpc.AuthServiceServicer):
-    def _validate(self, token: str, context: grpc.ServicerContext, code: grpc.StatusCode) -> dict:
+    def _validate(self, token: str, context: grpc.ServicerContext) -> dict:
         if blacklist.contains(token):
-            context.abort(code, "Token has been invalidated")
+            context.abort(grpc.StatusCode.UNAUTHENTICATED, "Token has been invalidated")
         try:
             return decode_token(token)
         except jwt.InvalidTokenError:
             blacklist.add(token)
-            context.abort(code, "Token is invalid or expired")
+            context.abort(grpc.StatusCode.UNAUTHENTICATED, "Token is invalid or expired")
 
     def _require_admin(self, token: str, context: grpc.ServicerContext) -> dict:
-        claims = self._validate(token, context, grpc.StatusCode.PERMISSION_DENIED)
+        claims = self._validate(token, context)
         if claims["role"] != Role.ADMINISTRATOR.value:
             context.abort(grpc.StatusCode.PERMISSION_DENIED, "Administrator role required")
         return claims
@@ -69,14 +68,13 @@ class AuthServicer(auth_pb2_grpc.AuthServiceServicer):
         username = request.username.strip()
         if not username:
             context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Username is required")
-        if request.role not in PROTO_TO_ROLE:
-            context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Role must be ADMINISTRATOR or MAINTAINER")
-
+        
         with SessionLocal() as db:
-            if db.scalar(select(User).where(User.username == username)) is not None:
+            existing = db.scalar(select(User).where(User.username == username))
+            if existing is not None:
                 context.abort(grpc.StatusCode.ALREADY_EXISTS, "Username already exists")
 
-            db.add(User(username=username, role=PROTO_TO_ROLE[request.role], password=None, is_active=False))
+            db.add(User(username=username, password=None, role=Role.MAINTAINER, is_active=False))
             db.commit()
 
         return auth_pb2.OperationResponse(success=True, message=f"User '{username}' created")
@@ -120,14 +118,13 @@ class AuthServicer(auth_pb2_grpc.AuthServiceServicer):
         return auth_pb2.OperationResponse(success=True, message=f"User '{request.username}' activated")
 
     def ValidateToken(self, request, context):
-        claims = self._validate(request.token, context, grpc.StatusCode.UNAUTHENTICATED)
+        claims = self._validate(request.token, context)
         return auth_pb2.TokenClaims(
             sub=claims["sub"],
-            username=claims["username"],
             role=ROLE_TO_PROTO[Role(claims["role"])],
         )
 
     def DestroyToken(self, request, context):
-        self._validate(request.token, context, grpc.StatusCode.UNAUTHENTICATED)
+        self._validate(request.token, context)
         blacklist.add(request.token)
         return auth_pb2.OperationResponse(success=True, message="Token destroyed")

@@ -1,132 +1,188 @@
-import uuid
-
+from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from pymongo.errors import DuplicateKeyError
 
-from app.database import get_db
+from app.database import db, to_object_id, to_strings
 from app.links import computer_url, computers_url
-from app.models import Computer
-from app.schemas import ComputerIn, ComputerOut, ComputerList, Link
-from app.security import CurrentUser, require_admin
-from app.pagination import PageParams, page_params, fetch_page, total_pages
-
-router = APIRouter(prefix="/computers", tags=["computers"])
+from app.pagination import PageParams, fetch_page, page_links, page_params, total_pages
+from app.schemas import ComputerIn, ComputerList, ComputerOut, Link
+from app.security import require_admin
+from app.dependencies import require_json
 
 
-def to_computer_out(computer: Computer) -> ComputerOut:
+router = APIRouter(
+    prefix="/computers",
+    tags=["computers"],
+    dependencies=[Depends(require_admin)],
+    responses={
+        401: {"description": "Missing or invalid token"},
+        403: {"description": "Administrator role required"},
+    },
+)
+
+
+def to_computer_out(computer: dict) -> ComputerOut:
     return ComputerOut(
-        id=computer.id,
-        name=computer.name,
-        hostname=computer.hostname,
-        ssh_port=computer.ssh_port,
-        ssh_user=computer.ssh_user,
-        status=computer.status,
-        last_seen_at=computer.last_seen_at,
-        created_at=computer.created_at,
+        id=str(computer["_id"]),
+        ip=computer["ip"],
+        hostname=computer.get("hostname"),
+        id_script=to_strings(computer["id_script"]),
+        id_users=to_strings(computer["id_users"]),
         links={
-            "self": Link(href=computer_url(computer.id)),
+            "self": Link(href=computer_url(str(computer["_id"]))),
             "parent": Link(href=computers_url()),
         }
     )
 
 
-def get_computer_or_404(db: Session, computer_id: uuid.UUID) -> Computer:
-    computer = db.get(Computer, computer_id)
+def get_computer_or_404(computer_id: str) -> dict:
+    object_id = to_object_id(computer_id)
+    if object_id is None:
+        raise HTTPException(status_code=404, detail="Invalid ID, computer not found")
+
+    computer = db.computers.find_one({"_id": object_id})
     if computer is None:
         raise HTTPException(status_code=404, detail="Computer not found")
+
     return computer
 
 
-def find_by_name(db: Session, name: str) -> Computer | None:
-    return db.scalar(select(Computer).where(Computer.name == name))
+def get_scripts_or_422(id_script: list[str]) -> list[ObjectId]:
+    script_ids = []
+    for value in id_script:
+        script_id = to_object_id(value)
+        if script_id is None:
+            raise HTTPException(422, f"Invalid script id: {value}")
+
+        script = db.scripts.find_one({"_id": script_id})
+        if script is None:
+            raise HTTPException(422, f"Script {value} does not exist")
+
+        script_ids.append(script_id)
+    return script_ids
 
 
-@router.get("", response_model=ComputerList)
+def build_document(
+    body: ComputerIn,
+    script_ids: list[ObjectId],
+    user_ids: list[ObjectId]
+) -> dict:
+    document = {
+        "ip": str(body.ip),
+        "id_script": script_ids,
+        "id_users": user_ids
+    }
+    if body.hostname:
+        document["hostname"] = body.hostname
+    return document
+
+
+@router.get(
+    "",
+    response_model=ComputerList
+)
 def list_computers(
-    params: PageParams = Depends(page_params),
-    admin: CurrentUser = Depends(require_admin),
-    db: Session = Depends(get_db)
+    params: PageParams = Depends(page_params)
 ):
-    query = select(Computer).order_by(Computer.name)
-    computers, total = fetch_page(db, query, params)
+    computers, total = fetch_page(db.computers, {}, params)
+
+    items = []
+    for computer in computers:
+        items.append(to_computer_out(computer))
 
     return ComputerList(
-        items=[to_computer_out(computer) for computer in computers],
+        items=items,
         page=params.page,
         items_per_page=params.items_per_page,
         total_items=total,
         total_pages=total_pages(total, params.items_per_page),
-        links={"self": Link(href=computers_url())},
+        links=page_links(computers_url(), params, total),
     )
 
 
-@router.post("", response_model=ComputerOut, status_code=201)
+@router.post(
+    "",
+    status_code=201,
+    response_model=ComputerOut,
+    dependencies=[Depends(require_json)],
+    responses={
+        409: {"description": "IP or hostname already in use"},
+        415: {"description": "Content-Type must be application/json"},
+    }    
+)
 def create_computer(
     body: ComputerIn,
-    response: Response,
-    admin: CurrentUser = Depends(require_admin),
-    db: Session = Depends(get_db)
+    response: Response
 ):
-    if find_by_name(db, body.name) is not None:
-        raise HTTPException(status_code=409, detail="Computer name already in use")
+    script_ids = get_scripts_or_422(body.id_script)
+    document = build_document(body, script_ids, [])
 
-    computer = Computer(
-        name = body.name,
-        hostname = body.hostname,
-        ssh_port=body.ssh_port,
-        ssh_user=body.ssh_user,
-    )
+    try:
+        result = db.computers.insert_one(document)
+    except DuplicateKeyError:
+        raise HTTPException(409, "IP or hostname already in use")
 
-    db.add(computer)
-    db.commit()
-    db.refresh(computer)
+    response.headers["Location"] = computer_url(str(result.inserted_id))
+    return to_computer_out(document)
 
-    response.headers["Location"] = computer_url(computer.id)
+
+@router.get(
+    "/{computer_id}",
+    response_model=ComputerOut,
+    responses={
+        404: {"description": "Computer not found"}
+    }
+)
+def get_computer(computer_id: str):
+    computer = get_computer_or_404(computer_id)
     return to_computer_out(computer)
 
 
-@router.get("/{computer_id}", response_model=ComputerOut)
-def get_computer(
-    computer_id: uuid.UUID,
-    admin: CurrentUser = Depends(require_admin),
-    db: Session = Depends(get_db)
-):
-    return to_computer_out(get_computer_or_404(db, computer_id))
-
-
-@router.put("/{computer_id}", status_code=204)
+@router.put(
+    "/{computer_id}",
+    dependencies=[Depends(require_json)],
+    responses={
+        201: {"description": "Computer created"},
+        204: {"description": "Computer replaced"},
+        409: {"description": "IP or hostname already in use"},
+        415: {"description": "Content-Type must be application/json"},
+    },
+)
 def replace_computer(
-    computer_id: uuid.UUID,
+    computer_id: str,
     body: ComputerIn,
-    admin: CurrentUser = Depends(require_admin),
-    db: Session = Depends(get_db)
 ):
-    computer = get_computer_or_404(db, computer_id)
-    same_name = find_by_name(db, body.name)
-    if same_name is not None and same_name.id != computer_id:
-        raise HTTPException(status_code=409, detail="Computer name already in use")
-    
+    object_id = to_object_id(computer_id)
+    if object_id is None:
+        raise HTTPException(422, "Invalid computer id")
 
-    computer.name = body.name
-    computer.hostname = body.hostname
-    computer.ssh_user = body.ssh_user
-    computer.ssh_port = body.ssh_port
+    existing = db.computers.find_one({"_id": object_id})
+    user_ids = []
+    if existing is not None:
+        user_ids = existing["id_users"]
 
-    db.commit()
+    script_ids = get_scripts_or_422(body.id_script)
+    document = build_document(body, script_ids, user_ids)
 
+    try:
+        db.computers.replace_one({"_id": object_id}, document, upsert=True)
+    except DuplicateKeyError:
+        raise HTTPException(409, "IP or hostname already in use")
+
+    if existing is None:
+        return Response(status_code=201, headers={"Location": computer_url(computer_id)})
     return Response(status_code=204)
 
 
-@router.delete("/{computer_id}", status_code=204)
+@router.delete(
+    "/{computer_id}",
+    status_code=204,
+    responses={404: {"description": "Computer not found"}},
+)
 def delete_computer(
-    computer_id: uuid.UUID,
-    admin: CurrentUser = Depends(require_admin),
-    db: Session = Depends(get_db)
+    computer_id: str
 ):
-    computer = get_computer_or_404(db, computer_id)
-
-    db.delete(computer)
-    db.commit()
-
+    object_id = to_object_id(computer_id)
+    computer = get_computer_or_404(computer_id)
+    db.computers.delete_one({"_id": object_id})
     return Response(status_code=204)

@@ -63,8 +63,8 @@ class AuthClient:
             for user in response.users
         ]
 
-    def create_user(self, token: str, username: str, role: Role) -> str:
-        request = auth_pb2.CreateUserRequest(token=token, username=username, role=ROLE_TO_PROTO[role])
+    def create_user(self, token: str, username: str) -> str:
+        request = auth_pb2.CreateUserRequest(token=token, username=username)
         return self._call(self._stub.CreateUser, request).message
 
     def deactivate_user(self, token: str, username: str) -> str:

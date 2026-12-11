@@ -55,14 +55,12 @@ class UserList(_message.Message):
     def __init__(self, users: _Optional[_Iterable[_Union[User, _Mapping]]] = ...) -> None: ...
 
 class CreateUserRequest(_message.Message):
-    __slots__ = ("token", "username", "role")
+    __slots__ = ("token", "username")
     TOKEN_FIELD_NUMBER: _ClassVar[int]
     USERNAME_FIELD_NUMBER: _ClassVar[int]
-    ROLE_FIELD_NUMBER: _ClassVar[int]
     token: str
     username: str
-    role: Role
-    def __init__(self, token: _Optional[str] = ..., username: _Optional[str] = ..., role: _Optional[_Union[Role, str]] = ...) -> None: ...
+    def __init__(self, token: _Optional[str] = ..., username: _Optional[str] = ...) -> None: ...
 
 class DeactivateUserRequest(_message.Message):
     __slots__ = ("token", "username")
