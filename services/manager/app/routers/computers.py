@@ -202,11 +202,11 @@ def delete_computer(
     db.computers.delete_one({"_id": computer["_id"]})
     db.clusters.update_one(
         {"id_comp": computer["_id"]},
-        {"$pull": {"id_comp", computer["_id"]}}
+        {"$pull": {"id_comp": computer["_id"]}}
     )
     db.users.update_many(
         {"id_comp_clust.id": computer["_id"]},
-        {"$pull": {"id_comp_clust": computer["_id"]}}
+        {"$pull": {"id_comp_clust": {"id": computer["_id"], "type": "computer"}}}
     )
     
     return Response(status_code=204)
@@ -229,9 +229,9 @@ def assign_user_to_computer(
 ):
     computer = get_computer_or_404(computer_id)
 
-    with client.start_session() as db:
-        with db.start_transaction():
-            user_id = get_or_create_user(str(id_user_grpc), body.username, db)
+    with client.start_session() as session:
+        with session.start_transaction():
+            user_id = get_or_create_user(str(id_user_grpc), body.username, session)
 
             if user_id in computer["id_users"]:
                 return Response(status_code=204)
@@ -239,13 +239,13 @@ def assign_user_to_computer(
             db.computers.update_one(
                 {"_id": computer["_id"]},
                 {"$push": {"id_users": user_id}},
-                session=db
+                session=session
             )
 
             db.users.update_one(
                 {"_id": user_id},
-                {"$push": {"id_comp_clust": {"_id": computer["_id"], "type": "computer"}}},
-                session=db,
+                {"$push": {"id_comp_clust": {"id": computer["_id"], "type": "computer"}}},
+                session=session,
             )
 
     return Response(status_code=201)
@@ -268,18 +268,18 @@ def unassign_user_from_computer(
     if user is None or user["_id"] not in computer["id_users"]:
         raise HTTPException(404, "Maintainer doesn't exists or is not assigned to this computer")
 
-    with client.start_session() as db:
-        with db.start_transaction():
+    with client.start_session() as session:
+        with session.start_transaction():
             db.computers.update_one(
                 {"_id": computer["_id"]},
                 {"$pull": {"id_users": user["_id"]}},
-                session=db
+                session=session
             )
 
             db.users.update_one(
                 {"_id": user["_id"]},
-                {"$pull": {"id_comp_clust": {"_id": computer["_id"], "type": "computer"}}},
-                session=db
+                {"$pull": {"id_comp_clust": {"id": computer["_id"], "type": "computer"}}},
+                session=session
             )
 
     return Response(status_code=204)

@@ -41,7 +41,7 @@ def to_cluster_out(cluster: dict) -> ClusterOut:
 def get_cluster_or_404(cluster_id: str) -> dict:
     object_id = to_object_id(cluster_id)
     if object_id is None:
-        raise HTTPException(404, "Cluster not found")
+        raise HTTPException(404, "Invalid ID, cluster not found")
 
     cluster = db.clusters.find_one({"_id": object_id})
     if cluster is None:
@@ -179,7 +179,7 @@ def delete_cluster(cluster_id: str):
     db.clusters.delete_one({"_id": cluster["_id"]})
     db.users.update_many(
         {"id_comp_clust.id": cluster["_id"]},
-        {"$pull": {"id_comp_clust": {"_id": cluster["_id"], "type": "cluster"}}}
+        {"$pull": {"id_comp_clust": {"id": cluster["_id"], "type": "cluster"}}}
     )
 
     return Response(status_code=204)
@@ -252,9 +252,9 @@ def assign_user_to_cluster(
 ):
     cluster = get_cluster_or_404(cluster_id)
 
-    with client.start_session() as db:
-        with db.start_transaction():
-            user_id = get_or_create_user(str(id_user_grpc), body.username, db)
+    with client.start_session() as session:
+        with session.start_transaction():
+            user_id = get_or_create_user(str(id_user_grpc), body.username, session)
 
             if user_id in cluster["id_users"]:
                 return Response(status_code=204)
@@ -262,13 +262,13 @@ def assign_user_to_cluster(
             db.clusters.update_one(
                 {"_id": cluster["_id"]},
                 {"$push": {"id_users": user_id}},
-                session=db
+                session=session
             )
 
             db.users.update_one(
                 {"_id": user_id},
-                {"$push": {"id_comp_clust": cluster["_id"], "type": "cluster"}},
-                session=db
+                {"$push": {"id_comp_clust": {"id": cluster["_id"], "type": "cluster"}}},
+                session=session
             )
 
     return Response(status_code=201)
@@ -287,22 +287,22 @@ def unassign_user_from_cluster(
 ):
     cluster = get_cluster_or_404(cluster_id)
 
-    user = db.users.find_one({"id_user_grpc": id_user_grpc})
+    user = db.users.find_one({"id_user_grpc": str(id_user_grpc)})
     if user is None or user["_id"] not in cluster["id_users"]:
         raise HTTPException(404, "Maintainer not found or is not assigned to this cluster")
 
-    with client.start_session() as db:
-        with db.start_transaction():
+    with client.start_session() as session:
+        with session.start_transaction():
             db.clusters.update_one(
                 {"_id": cluster["_id"]},
                 {"$pull": {"id_users": user["_id"]}},
-                session=db
+                session=session
             )
 
             db.users.update_one(
                 {"_id": user["_id"]},
-                {"$pull": {"id_comp_clust": {"_id": cluster["_id"], "type": "cluster"}}},
-                session=db
+                {"$pull": {"id_comp_clust": {"id": cluster["_id"], "type": "cluster"}}},
+                session=session
             )
 
     return Response(status_code=204)

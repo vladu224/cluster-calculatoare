@@ -52,3 +52,26 @@ class ClusterList(BaseModel):
 
 class AssignmentIn(BaseModel):
     username: str = Field(min_length=1)
+
+
+class AssignedItem(BaseModel):
+    id: str
+    type: str
+    links: dict[str, Link]
+
+
+class UserOut(BaseModel):
+    id: str
+    id_user_grpc: str
+    username: str
+    id_comp_clust: list[AssignedItem]
+    links: dict[str, Link]
+
+
+class UserList(BaseModel):
+    items: list[UserOut]
+    page: int
+    items_per_page: int
+    total_items: int
+    total_pages: int
+    links: dict[str, Link]
