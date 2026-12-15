@@ -3,6 +3,10 @@ import uuid
 API_ROOT = "/api/manager"
 
 
+def root_url() -> str:
+    return f"{API_ROOT}/"
+
+
 def computers_url() -> str:
     return f"{API_ROOT}/computers"
 
