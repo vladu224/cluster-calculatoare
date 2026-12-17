@@ -1,13 +1,16 @@
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pymongo.errors import DuplicateKeyError
+from uuid import UUID
 
-from app.database import db, to_object_id, to_strings
+from app.database import db, to_object_id, to_strings, client
 from app.links import computer_url, computers_url
 from app.pagination import PageParams, fetch_page, page_links, page_params, total_pages
-from app.schemas import ComputerIn, ComputerList, ComputerOut, Link
+from app.schemas import ComputerIn, ComputerList, ComputerOut, Link, AssignmentIn
 from app.security import require_admin
 from app.dependencies import require_json
+from app.assignments import get_or_create_user
+
 
 
 router = APIRouter(
@@ -75,6 +78,13 @@ def build_document(
     if body.hostname:
         document["hostname"] = body.hostname
     return document
+
+
+def is_in_cluster(computer_id: ObjectId) -> bool:
+    cluster = db.clusters.find_one({"id_comp": computer_id})
+    if cluster is None:
+        return False
+    return True
 
 
 @router.get(
@@ -162,6 +172,11 @@ def replace_computer(
         user_ids = existing["id_users"]
 
     script_ids = get_scripts_or_422(body.id_script)
+
+    if existing is not None and is_in_cluster(object_id):
+        if sorted(script_ids) != sorted(existing["id_script"]):
+            raise HTTPException(409, "Scripts of a computer in a cluster can only be changed at cluster level")
+
     document = build_document(body, script_ids, user_ids)
 
     try:
@@ -182,7 +197,89 @@ def replace_computer(
 def delete_computer(
     computer_id: str
 ):
-    object_id = to_object_id(computer_id)
     computer = get_computer_or_404(computer_id)
-    db.computers.delete_one({"_id": object_id})
+
+    db.computers.delete_one({"_id": computer["_id"]})
+    db.clusters.update_one(
+        {"id_comp": computer["_id"]},
+        {"$pull": {"id_comp": computer["_id"]}}
+    )
+    db.users.update_many(
+        {"id_comp_clust.id": computer["_id"]},
+        {"$pull": {"id_comp_clust": {"id": computer["_id"], "type": "computer"}}}
+    )
+    
+    return Response(status_code=204)
+
+
+@router.put(
+    "/{computer_id}/users/{id_user_grpc}",
+    dependencies=[Depends(require_json)],
+    responses={
+        201: {"description": "Maintainer assigned"},
+        204: {"description": "Maintainer already assigned"},
+        404: {"description": "Computer not found"},
+        415: {"description": "Content-Type must be application/json"},
+    }
+)
+def assign_user_to_computer(
+    computer_id: str,
+    id_user_grpc: UUID,
+    body: AssignmentIn
+):
+    computer = get_computer_or_404(computer_id)
+
+    with client.start_session() as session:
+        with session.start_transaction():
+            user_id = get_or_create_user(str(id_user_grpc), body.username, session)
+
+            if user_id in computer["id_users"]:
+                return Response(status_code=204)
+
+            db.computers.update_one(
+                {"_id": computer["_id"]},
+                {"$push": {"id_users": user_id}},
+                session=session
+            )
+
+            db.users.update_one(
+                {"_id": user_id},
+                {"$push": {"id_comp_clust": {"id": computer["_id"], "type": "computer"}}},
+                session=session,
+            )
+
+    return Response(status_code=201)
+
+
+@router.delete(
+    "/{computer_id}/users/{id_user_grpc}",
+    status_code=204,
+    responses={
+        404: {"description": "Computer not found or maintainer not assigned"}
+    }
+)
+def unassign_user_from_computer(
+    computer_id: str,
+    id_user_grpc: UUID,
+):
+    computer = get_computer_or_404(computer_id)
+
+    user = db.users.find_one({"id_user_grpc": str(id_user_grpc)})
+    if user is None or user["_id"] not in computer["id_users"]:
+        raise HTTPException(404, "Maintainer doesn't exists or is not assigned to this computer")
+
+    with client.start_session() as session:
+        with session.start_transaction():
+            db.computers.update_one(
+                {"_id": computer["_id"]},
+                {"$pull": {"id_users": user["_id"]}},
+                session=session
+            )
+
+            db.users.update_one(
+                {"_id": user["_id"]},
+                {"$pull": {"id_comp_clust": {"id": computer["_id"], "type": "computer"}}},
+                session=session
+            )
+
     return Response(status_code=204)

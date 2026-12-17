@@ -1,4 +1,4 @@
-from pydantic import BaseModel, IPvAnyAddress
+from pydantic import BaseModel, IPvAnyAddress, Field
 
 
 class Link(BaseModel):
@@ -22,6 +22,54 @@ class ComputerOut(BaseModel):
 
 class ComputerList(BaseModel):
     items: list[ComputerOut]
+    page: int
+    items_per_page: int
+    total_items: int
+    total_pages: int
+    links: dict[str, Link]
+
+
+class ClusterIn(BaseModel):
+    name: str = Field(min_length=1)
+
+
+class ClusterOut(BaseModel):
+    id: str
+    name: str
+    id_comp: list[str]
+    id_users: list[str]
+    links: dict[str, Link]
+
+
+class ClusterList(BaseModel):
+    items: list[ClusterOut]
+    page: int
+    items_per_page: int
+    total_items: int
+    total_pages: int
+    links: dict[str, Link]
+
+
+class AssignmentIn(BaseModel):
+    username: str = Field(min_length=1)
+
+
+class AssignedItem(BaseModel):
+    id: str
+    type: str
+    links: dict[str, Link]
+
+
+class UserOut(BaseModel):
+    id: str
+    id_user_grpc: str
+    username: str
+    id_comp_clust: list[AssignedItem]
+    links: dict[str, Link]
+
+
+class UserList(BaseModel):
+    items: list[UserOut]
     page: int
     items_per_page: int
     total_items: int

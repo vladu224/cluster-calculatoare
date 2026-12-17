@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from fastapi import Query
 from pymongo.collection import Collection
 
-from app.links import API_ROOT
+from app.links import root_url
 from app.schemas import Link
 
 
@@ -55,8 +55,10 @@ def page_links(
     last = total_pages(total, params.items_per_page)
     links = {
         "self": page_url(base_url, params.page, params.items_per_page),
+        "parent": root_url(),
         "first": page_url(base_url, 1, params.items_per_page),
         "last": page_url(base_url, last, params.items_per_page),
+
     }
 
     if params.page > 1:

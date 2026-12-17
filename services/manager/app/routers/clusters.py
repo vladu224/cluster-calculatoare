@@ -1,173 +1,308 @@
-import uuid
-
+from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from pymongo.errors import DuplicateKeyError
+from uuid import UUID
 
-from app.database import get_db
-from app.links import cluster_url, clusters_url, computer_url
-from app.models import Cluster, Computer
-from app.schemas import ClusterComputerOut, ClusterComputersAdd, ClusterDetail, ClusterIn, ClusterList, ClusterOut, Link
-from app.security import CurrentUser, require_admin
-from app.pagination import PageParams, page_params, fetch_page, total_pages
-
-router = APIRouter(prefix="/clusters", tags=["clusters"])
-
-
-def cluster_links(cluster: Cluster) -> dict[str, Link]:
-    return {
-        "self": Link(href=cluster_url(cluster.id)),
-        "parent": Link(href=clusters_url()),
-    }
+from app.database import db, to_object_id, to_strings, client
+from app.dependencies import require_json
+from app.links import cluster_url, clusters_url
+from app.pagination import PageParams, fetch_page, page_links, page_params, total_pages
+from app.schemas import ClusterIn, ClusterList, ClusterOut, Link, AssignmentIn
+from app.security import require_admin
+from app.routers.computers import get_computer_or_404
+from app.assignments import get_or_create_user
 
 
-def to_cluster_out(cluster: Cluster) -> ClusterOut:
+router = APIRouter(
+    prefix="/clusters",
+    tags=["clusters"],
+    dependencies=[Depends(require_admin)],
+    responses={
+        401: {"description": "Missing or invalid token"},
+        403: {"description": "Administrator role required"},
+    },
+)
+
+
+def to_cluster_out(cluster: dict) -> ClusterOut:
+    cluster_id = str(cluster["_id"])
     return ClusterOut(
-        id=cluster.id,
-        name=cluster.name,
-        description=cluster.description,
-        created_at=cluster.created_at,
-        links=cluster_links(cluster),
+        id=cluster_id,
+        name=cluster["name"],
+        id_comp=to_strings(cluster["id_comp"]),
+        id_users=to_strings(cluster["id_users"]),
+        links={
+            "self": Link(href=cluster_url(cluster_id)),
+            "parent": Link(href=clusters_url()),
+        }
     )
 
 
-def to_cluster_detail(cluster: Cluster) -> ClusterDetail:
-    computers = [
-        ClusterComputerOut(
-            id=computer.id,
-            name=computer.name,
-            hostname=computer.hostname,
-            status=computer.status,
-            links={"self": Link(href=computer_url(computer.id))},
-        )
-        for computer in cluster.computers
-    ]
-    return ClusterDetail(
-        id=cluster.id,
-        name=cluster.name,
-        description=cluster.description,
-        created_at=cluster.created_at,
-        links=cluster_links(cluster),
-        computers=computers,
-    )
+def get_cluster_or_404(cluster_id: str) -> dict:
+    object_id = to_object_id(cluster_id)
+    if object_id is None:
+        raise HTTPException(404, "Invalid ID, cluster not found")
 
-
-def get_cluster_or_404(db: Session, cluster_id: uuid.UUID) -> Cluster:
-    cluster = db.get(Cluster, cluster_id)
+    cluster = db.clusters.find_one({"_id": object_id})
     if cluster is None:
-        raise HTTPException(status_code=404, detail="Cluster not found")
+        raise HTTPException(404, "Cluster not found")
+
     return cluster
 
 
-def find_by_name(db: Session, name: str) -> Cluster | None:
-    return db.scalar(select(Cluster).where(Cluster.name == name))
+def build_document(
+    body: ClusterIn,
+    computer_ids: list[ObjectId],
+    user_ids: list[ObjectId]
+) -> dict:
+    return {
+        "name": body.name,
+        "id_comp": computer_ids,
+        "id_users": user_ids,
+    }
 
 
-@router.get("", response_model=ClusterList)
-def list_clusters(
-    params: PageParams = Depends(page_params),
-    admin: CurrentUser = Depends(require_admin),
-    db: Session = Depends(get_db)
-):
-    query = select(Cluster).order_by(Cluster.name)
-    clusters, total = fetch_page(db, query, params)
+def has_same_scripts(
+    computer: dict,
+    cluster: dict
+) -> bool:
+    if len(cluster["id_comp"]) == 0:
+        return True
+
+    first_member = db.computers.find_one({"_id": cluster["id_comp"][0]})
+    return sorted(first_member["id_script"]) == sorted(computer["id_script"])
+
+
+
+@router.get(
+    "",
+    response_model=ClusterList,
+)
+def list_clusters(params: PageParams = Depends(page_params)):
+    clusters, total = fetch_page(db.clusters, {}, params)
+
+    items = []
+    for cluster in clusters:
+        items.append(to_cluster_out(cluster))
 
     return ClusterList(
-        items=[to_cluster_out(cluster) for cluster in clusters],
+        items=items,
         page=params.page,
         items_per_page=params.items_per_page,
         total_items=total,
         total_pages=total_pages(total, params.items_per_page),
-        links={"self": Link(href=clusters_url())},
+        links=page_links(clusters_url(), params, total)
     )
 
 
-@router.post("", response_model=ClusterOut, status_code=201)
+@router.post(
+    "",
+    status_code=201,
+    response_model=ClusterOut,
+    dependencies=[Depends(require_json)],
+    responses={
+        409: {"description": "Cluster name already in use"},
+        415: {"description": "Content-Type must be application/json"},
+    },
+)
 def create_cluster(
     body: ClusterIn,
-    response: Response,
-    admin: CurrentUser = Depends(require_admin),
-    db: Session = Depends(get_db),
+    response: Response
 ):
-    if find_by_name(db, body.name) is not None:
-        raise HTTPException(status_code=409, detail="Cluster name already in use")
+    document = build_document(body, [], [])
 
-    cluster = Cluster(name=body.name, description=body.description)
-    db.add(cluster)
-    db.commit()
-    db.refresh(cluster)
+    try:
+        result = db.clusters.insert_one(document)
+    except DuplicateKeyError:
+        raise HTTPException(409, "Cluster name already in use")
 
-    response.headers["Location"] = cluster_url(cluster.id)
+    response.headers["Location"] = cluster_url(str(result.inserted_id))
+    return to_cluster_out(document)
+
+
+@router.get(
+    "/{cluster_id}",
+    response_model=ClusterOut,
+    responses={
+        404: {"description": "Cluster not found"}
+    },
+)
+def get_cluster(cluster_id: str):
+    cluster = get_cluster_or_404(cluster_id)
     return to_cluster_out(cluster)
 
 
-@router.get("/{cluster_id}", response_model=ClusterDetail)
-def get_cluster(cluster_id: uuid.UUID, admin: CurrentUser = Depends(require_admin), db: Session = Depends(get_db)):
-    return to_cluster_detail(get_cluster_or_404(db, cluster_id))
+@router.put(
+    "/{cluster_id}",
+    dependencies=[Depends(require_json)],
+    responses={
+        201: {"description": "Cluster created"},
+        204: {"description": "Cluster replaced"},
+        409: {"description": "Cluster name already in use"},
+        415: {"description": "Content-Type must be application/json"},
+    },
+)
+def replace_cluster(cluster_id: str, body: ClusterIn):
+    object_id = to_object_id(cluster_id)
+    if object_id is None:
+        raise HTTPException(422, "Invalid cluster id")
 
+    existing = db.clusters.find_one({"_id": object_id})
+    computer_ids = []
+    user_ids = []
+    if existing is not None:
+        computer_ids = existing["id_comp"]
+        user_ids = existing["id_users"]
 
-@router.put("/{cluster_id}", status_code=204)
-def replace_cluster(
-    cluster_id: uuid.UUID,
-    body: ClusterIn,
-    admin: CurrentUser = Depends(require_admin),
-    db: Session = Depends(get_db),
-):
-    cluster = get_cluster_or_404(db, cluster_id)
+    document = build_document(body, computer_ids, user_ids)
 
-    same_name = find_by_name(db, body.name)
-    if same_name is not None and same_name.id != cluster.id:
-        raise HTTPException(status_code=409, detail="Cluster name already in use")
+    try:
+        db.clusters.replace_one({"_id": object_id}, document, upsert=True)
+    except DuplicateKeyError:
+        raise HTTPException(409, "Cluster name already in use")
 
-    cluster.name = body.name
-    cluster.description = body.description
-    db.commit()
+    if existing is None:
+        return Response(status_code=201, headers={"Location": cluster_url(cluster_id)})
     return Response(status_code=204)
 
 
-@router.delete("/{cluster_id}", status_code=204)
-def delete_cluster(cluster_id: uuid.UUID, admin: CurrentUser = Depends(require_admin), db: Session = Depends(get_db)):
-    cluster = get_cluster_or_404(db, cluster_id)
-    db.delete(cluster)
-    db.commit()
+@router.delete(
+    "/{cluster_id}",
+    status_code=204,
+    responses={
+        404: {"description": "Cluster not found"}
+    },
+)
+def delete_cluster(cluster_id: str):
+    cluster = get_cluster_or_404(cluster_id)
+    
+    db.clusters.delete_one({"_id": cluster["_id"]})
+    db.users.update_many(
+        {"id_comp_clust.id": cluster["_id"]},
+        {"$pull": {"id_comp_clust": {"id": cluster["_id"], "type": "cluster"}}}
+    )
+
     return Response(status_code=204)
 
 
-@router.post("/{cluster_id}/computers", response_model=ClusterDetail)
-def add_computers(
-    cluster_id: uuid.UUID,
-    body: ClusterComputersAdd,
-    admin: CurrentUser = Depends(require_admin),
-    db: Session = Depends(get_db),
+@router.put(
+    "/{cluster_id}/computers/{computer_id}",
+    responses={
+        201: {"description": "Computer added to the cluster"},
+        204: {"description": "Computer was already in the cluster"},
+        404: {"description": "Cluster or computer not found"},
+        409: {"description": "Computer is in another cluster or has different scripts"}
+    },
+)
+def add_computer_to_cluster(
+    cluster_id: str,
+    computer_id: str,
 ):
-    cluster = get_cluster_or_404(db, cluster_id)
+    cluster = get_cluster_or_404(cluster_id)
+    computer = get_computer_or_404(computer_id)
 
-    for computer_id in body.computer_ids:
-        computer = db.get(Computer, computer_id)
-        if computer is None:
-            raise HTTPException(status_code=404, detail=f"Computer {computer_id} not found")
-        if computer not in cluster.computers:
-            cluster.computers.append(computer)
+    computer_cluster = db.clusters.find_one({"id_comp": computer["_id"]})
+    if computer_cluster is not None:
+        if computer_cluster["_id"] == cluster["_id"]:
+            return Response(status_code=204)
+        raise HTTPException(409, "Computer already belongs to another cluster")
 
-    db.commit()
-    db.refresh(cluster)
-    return to_cluster_detail(cluster)
+    if not has_same_scripts(computer, cluster):
+        raise HTTPException(409, "Computer has different scripts than the cluster")
+
+    db.clusters.update_one({"_id": cluster["_id"]}, {"$push": {"id_comp": computer["_id"]}})
+    return Response(status_code=201)
 
 
-@router.delete("/{cluster_id}/computers/{computer_id}", response_model=ClusterDetail)
-def remove_computer(
-    cluster_id: uuid.UUID,
-    computer_id: uuid.UUID,
-    admin: CurrentUser = Depends(require_admin),
-    db: Session = Depends(get_db),
+@router.delete(
+    "/{cluster_id}/computers/{computer_id}",
+    status_code=204,
+    responses={
+        404: {"description": "Cluster or computer not found, or computer not in the cluster"}
+    }
+)
+def remove_computer_from_cluster(
+    cluster_id: str,
+    computer_id: str
 ):
-    cluster = get_cluster_or_404(db, cluster_id)
+    cluster = get_cluster_or_404(cluster_id)
+    computer = get_computer_or_404(computer_id)
 
-    computer = db.get(Computer, computer_id)
-    if computer is None or computer not in cluster.computers:
-        raise HTTPException(status_code=404, detail="Computer is not in this cluster")
+    if computer["_id"] not in cluster["id_comp"]:
+        raise HTTPException(404, "Computer not in this cluster")
 
-    cluster.computers.remove(computer)
-    db.commit()
-    db.refresh(cluster)
-    return to_cluster_detail(cluster)
+    db.clusters.update_one({"_id": cluster["_id"]}, {"$pull": {"id_comp": computer["_id"]}})
+    return Response(status_code=204)
+
+
+@router.put(
+    "/{cluster_id}/users/{id_user_grpc}",
+    dependencies=[Depends(require_json)],
+    responses={
+        201: {"description": "Maintainer assigned"},
+        204: {"description": "Maintainer was already assigned"},
+        404: {"description": "Cluster not found"},
+        415: {"description": "Content-Type must be application/json"},
+    },
+)
+def assign_user_to_cluster(
+    cluster_id: str,
+    id_user_grpc: UUID,
+    body: AssignmentIn,
+):
+    cluster = get_cluster_or_404(cluster_id)
+
+    with client.start_session() as session:
+        with session.start_transaction():
+            user_id = get_or_create_user(str(id_user_grpc), body.username, session)
+
+            if user_id in cluster["id_users"]:
+                return Response(status_code=204)
+
+            db.clusters.update_one(
+                {"_id": cluster["_id"]},
+                {"$push": {"id_users": user_id}},
+                session=session
+            )
+
+            db.users.update_one(
+                {"_id": user_id},
+                {"$push": {"id_comp_clust": {"id": cluster["_id"], "type": "cluster"}}},
+                session=session
+            )
+
+    return Response(status_code=201)
+
+
+@router.delete(
+    "/{cluster_id}/users/{id_user_grpc}",
+    status_code=204,
+    responses={
+        404: {"description": "Cluster not found or maintainer not assigned"}
+    },
+)
+def unassign_user_from_cluster(
+    cluster_id: str,
+    id_user_grpc: UUID,
+):
+    cluster = get_cluster_or_404(cluster_id)
+
+    user = db.users.find_one({"id_user_grpc": str(id_user_grpc)})
+    if user is None or user["_id"] not in cluster["id_users"]:
+        raise HTTPException(404, "Maintainer not found or is not assigned to this cluster")
+
+    with client.start_session() as session:
+        with session.start_transaction():
+            db.clusters.update_one(
+                {"_id": cluster["_id"]},
+                {"$pull": {"id_users": user["_id"]}},
+                session=session
+            )
+
+            db.users.update_one(
+                {"_id": user["_id"]},
+                {"$pull": {"id_comp_clust": {"id": cluster["_id"], "type": "cluster"}}},
+                session=session
+            )
+
+    return Response(status_code=204)
