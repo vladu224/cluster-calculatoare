@@ -58,7 +58,6 @@ def page_links(
         "parent": root_url(),
         "first": page_url(base_url, 1, params.items_per_page),
         "last": page_url(base_url, last, params.items_per_page),
-
     }
 
     if params.page > 1:

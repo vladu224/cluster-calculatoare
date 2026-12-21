@@ -5,7 +5,7 @@ from fastapi import Depends, FastAPI
 from app.database import create_indexes, db
 from app.links import API_ROOT, root_url, computers_url, clusters_url, users_url
 from app.security import CurrentUser, get_current_user
-from app.routers import computers, clusters, users
+from app.routers import computers, clusters, users, scripts
 
 
 @asynccontextmanager
@@ -19,6 +19,7 @@ app = FastAPI(title="Manager Service", root_path=API_ROOT, lifespan=lifespan)
 app.include_router(computers.router)
 app.include_router(clusters.router)
 app.include_router(users.router)
+app.include_router(scripts.router)
 
 
 @app.get("/")
