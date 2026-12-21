@@ -93,3 +93,8 @@ class ScriptList(BaseModel):
     total_items: int
     total_pages: int
     links: dict[str, Link]
+
+
+class ComputerScripts(BaseModel):
+    items: list[ScriptOut | str]
+    links: dict[str, Link]

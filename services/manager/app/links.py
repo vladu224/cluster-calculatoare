@@ -37,3 +37,7 @@ def scripts_url() -> str:
 
 def script_url(script_id: str) -> str:
     return f"{API_ROOT}/scripts/{script_id}"
+
+
+def computer_scripts_url(computer_id: str) -> str:
+    return f"{API_ROOT}/computers/{computer_id}/scripts"

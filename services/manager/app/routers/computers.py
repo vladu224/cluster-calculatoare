@@ -1,15 +1,16 @@
 from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response, Query
 from pymongo.errors import DuplicateKeyError
 from uuid import UUID
 
 from app.database import db, to_object_id, to_strings, client
-from app.links import computer_url, computers_url
+from app.links import computer_url, computers_url, computer_scripts_url
 from app.pagination import PageParams, fetch_page, page_links, page_params, total_pages
-from app.schemas import ComputerIn, ComputerList, ComputerOut, Link, AssignmentIn
+from app.schemas import ComputerIn, ComputerList, ComputerOut, Link, AssignmentIn, ComputerScripts
 from app.security import require_admin
 from app.dependencies import require_json
 from app.assignments import get_or_create_user
+from app.routers.scripts import to_script_out
 
 
 
@@ -283,3 +284,40 @@ def unassign_user_from_computer(
             )
 
     return Response(status_code=204)
+
+
+@router.get(
+    "/{computer_id}/scripts",
+    response_model=ComputerScripts,
+    responses={
+        404: {"description": "Computer not found"}
+    },
+)
+def list_computer_scripts(
+    computer_id: str,
+    is_active: bool | None = Query(None),
+    verbose: bool | None = Query(False)
+):
+    computer = get_computer_or_404(computer_id)
+
+    items = []
+    for script_id in computer["id_script"]:
+        script = db.scripts.find_one({"_id": script_id})
+        if script is None:
+            continue
+
+        if is_active is not None and script.get("is_active", False) != is_active:
+            continue
+
+        if verbose is None:
+            items.append(str(script["_id"]))
+        else:
+            items.append(to_script_out(script))
+
+    return ComputerScripts(
+        items=items,
+        links={
+            "self": Link(href=computer_scripts_url(computer_id)),
+            "parent": Link(href=computer_url(computer_id))
+        },
+    )
