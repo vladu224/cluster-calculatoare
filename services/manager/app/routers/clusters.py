@@ -11,6 +11,7 @@ from app.schemas import ClusterIn, ClusterList, ClusterOut, Link, AssignmentIn
 from app.security import require_admin
 from app.routers.computers import get_computer_or_404
 from app.assignments import get_or_create_user
+from app.routers.scripts import get_script_or_404
 
 
 router = APIRouter(
@@ -305,4 +306,63 @@ def unassign_user_from_cluster(
                 session=session
             )
 
+    return Response(status_code=204)
+
+
+@router.put(
+    "/{cluster_id}/scripts/{script_id}",
+    responses={
+        201: {"description": "Script installed on all computers in the cluster"},
+        204: {"description": "Script was already installed"},
+        404: {"description": "Cluster or script not found"},
+        409: {"description": "Cluster has no computers"},
+    }
+)
+def install_script_on_cluster(
+    cluster_id: str,
+    script_id: str,
+):
+    cluster = get_cluster_or_404(cluster_id)
+    script = get_script_or_404(script_id)
+
+    if len(cluster["id_comp"]) == 0:
+        raise HTTPException(409, "Cluster has no computers")
+
+    first_computer = db.computers.find_one({"_id": cluster["id_comp"][0]})
+
+    if script["_id"] in first_computer["id_script"]:
+        return Response(status_code=204)
+
+    db.computers.update_many(
+        {"_id": {"$in": cluster["id_comp"]}},
+        {"$push": {"id_script": script["_id"]}},
+    )
+    return Response(status_code=201)
+
+
+@router.delete(
+    "/{cluster_id}/scripts/{script_id}",
+    status_code=204,
+    responses={
+        404: {"description": "Cluster/Script not found, or cluster has no computers or script not installed on the cluster"}
+    },
+)
+def remove_script_from_cluster(
+    cluster_id: str,
+    script_id: str,
+):
+    cluster = get_cluster_or_404(cluster_id)
+    script = get_script_or_404(script_id)
+
+    if len(cluster["id_comp"]) == 0:
+        raise HTTPException(404, "Cluster has no computers")
+
+    first_computer = db.computers.find_one({"_id": cluster["id_comp"][0]})
+    if cluster is None or script["_id"] not in first_computer["id_script"]:
+        raise HTTPException(404, "Script is not installed on this cluster")
+
+    db.computers.update_many(
+        {"_id": {"$in": cluster["id_comp"]}},
+        {"$pull": {"id_script": script["_id"]}}
+    )
     return Response(status_code=204)

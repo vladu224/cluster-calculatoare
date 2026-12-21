@@ -25,13 +25,13 @@ router = APIRouter(
 
 def to_script_out(script: dict) -> ScriptOut:
     return ScriptOut(
-        id=str(script["script_id"]),
+        id=str(script["_id"]),
         name=script["name"],
         store_path=script["store_path"],
         store_comp=script["store_comp"],
         is_active=script.get("is_active", False),
         links={
-            "self": Link(href=script_url(str(script["script_id"]))),
+            "self": Link(href=script_url(str(script["_id"]))),
             "parent": Link(href=scripts_url()),
         }
     )
@@ -75,7 +75,7 @@ def delete_file(store_path: str) -> None:
 def list_scripts(
     params: PageParams = Depends(page_params)
 ):
-    scripts, total = fetch_page(db.scritps, {}, params)
+    scripts, total = fetch_page(db.scripts, {}, params)
 
     items = []
     for script in scripts:
