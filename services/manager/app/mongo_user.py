@@ -2,7 +2,7 @@ from bson import ObjectId
 from pymongo.client_session import ClientSession
 from pymongo.collection import Collection
 
-from app.database import client, db
+from app.database import db
 
 
 def get_or_create_user(

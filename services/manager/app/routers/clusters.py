@@ -3,21 +3,21 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pymongo.errors import DuplicateKeyError
 from uuid import UUID
 
+from app.access import check_access, list_query
 from app.database import db, to_object_id, to_strings, client
 from app.dependencies import require_json
 from app.links import cluster_url, clusters_url
 from app.pagination import PageParams, fetch_page, page_links, page_params, total_pages
 from app.schemas import ClusterIn, ClusterList, ClusterOut, Link, AssignmentIn
-from app.security import require_admin
+from app.security import CurrentUser, get_current_user, require_admin
 from app.routers.computers import get_computer_or_404
-from app.assignments import get_or_create_user
+from app.mongo_user import get_or_create_user
 from app.routers.scripts import get_script_or_404
 
 
 router = APIRouter(
     prefix="/clusters",
     tags=["clusters"],
-    dependencies=[Depends(require_admin)],
     responses={
         401: {"description": "Missing or invalid token"},
         403: {"description": "Administrator role required"},
@@ -79,8 +79,16 @@ def has_same_scripts(
     "",
     response_model=ClusterList,
 )
-def list_clusters(params: PageParams = Depends(page_params)):
-    clusters, total = fetch_page(db.clusters, {}, params)
+def list_clusters(
+    params: PageParams = Depends(page_params),
+    user: CurrentUser = Depends(get_current_user),
+):
+    query = list_query(user)
+    if query is None:
+        clusters = []
+        total = 0
+    else:
+        clusters, total = fetch_page(db.clusters, query, params)
 
     items = []
     for cluster in clusters:
@@ -100,7 +108,7 @@ def list_clusters(params: PageParams = Depends(page_params)):
     "",
     status_code=201,
     response_model=ClusterOut,
-    dependencies=[Depends(require_json)],
+    dependencies=[Depends(require_admin), Depends(require_json)],
     responses={
         409: {"description": "Cluster name already in use"},
         415: {"description": "Content-Type must be application/json"},
@@ -128,14 +136,18 @@ def create_cluster(
         404: {"description": "Cluster not found"}
     },
 )
-def get_cluster(cluster_id: str):
+def get_cluster(
+    cluster_id: str,
+    user: CurrentUser = Depends(get_current_user)
+):
     cluster = get_cluster_or_404(cluster_id)
+    check_access(user, cluster)
     return to_cluster_out(cluster)
 
 
 @router.put(
     "/{cluster_id}",
-    dependencies=[Depends(require_json)],
+    dependencies=[Depends(require_admin), Depends(require_json)],
     responses={
         201: {"description": "Cluster created"},
         204: {"description": "Cluster replaced"},
@@ -170,6 +182,7 @@ def replace_cluster(cluster_id: str, body: ClusterIn):
 @router.delete(
     "/{cluster_id}",
     status_code=204,
+    dependencies=[Depends(require_admin)],
     responses={
         404: {"description": "Cluster not found"}
     },
@@ -188,6 +201,7 @@ def delete_cluster(cluster_id: str):
 
 @router.put(
     "/{cluster_id}/computers/{computer_id}",
+    dependencies=[Depends(require_admin)],
     responses={
         201: {"description": "Computer added to the cluster"},
         204: {"description": "Computer was already in the cluster"},
@@ -218,6 +232,7 @@ def add_computer_to_cluster(
 @router.delete(
     "/{cluster_id}/computers/{computer_id}",
     status_code=204,
+    dependencies=[Depends(require_admin)],
     responses={
         404: {"description": "Cluster or computer not found, or computer not in the cluster"}
     }
@@ -238,7 +253,7 @@ def remove_computer_from_cluster(
 
 @router.put(
     "/{cluster_id}/users/{id_user_grpc}",
-    dependencies=[Depends(require_json)],
+    dependencies=[Depends(require_admin), Depends(require_json)],
     responses={
         201: {"description": "Maintainer assigned"},
         204: {"description": "Maintainer was already assigned"},
@@ -278,6 +293,7 @@ def assign_user_to_cluster(
 @router.delete(
     "/{cluster_id}/users/{id_user_grpc}",
     status_code=204,
+    dependencies=[Depends(require_admin)],
     responses={
         404: {"description": "Cluster not found or maintainer not assigned"}
     },
@@ -311,6 +327,7 @@ def unassign_user_from_cluster(
 
 @router.put(
     "/{cluster_id}/scripts/{script_id}",
+    dependencies=[Depends(require_admin)],
     responses={
         201: {"description": "Script installed on all computers in the cluster"},
         204: {"description": "Script was already installed"},
@@ -343,6 +360,7 @@ def install_script_on_cluster(
 @router.delete(
     "/{cluster_id}/scripts/{script_id}",
     status_code=204,
+    dependencies=[Depends(require_admin)],
     responses={
         404: {"description": "Cluster/Script not found, or cluster has no computers or script not installed on the cluster"}
     },

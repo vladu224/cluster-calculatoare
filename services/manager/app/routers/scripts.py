@@ -9,13 +9,12 @@ from app.dependencies import require_multipart
 from app.links import script_url, scripts_url
 from app.pagination import PageParams, fetch_page, page_links, page_params, total_pages
 from app.schemas import Link, ScriptList, ScriptOut
-from app.security import require_admin
+from app.security import CurrentUser, get_current_user, require_admin
 
 
 router = APIRouter(
     prefix="/scripts",
     tags=["scripts"],
-    dependencies=[Depends(require_admin)],
     responses={
         401: {"description": "Missing or invalid token"},
         403: {"description": "Administrator role required"},
@@ -70,11 +69,12 @@ def delete_file(store_path: str) -> None:
 
 @router.get(
     "",
-    response_model=ScriptList
+    response_model=ScriptList,
+    dependencies=[Depends(get_current_user)]
 )
 def list_scripts(
-    params: PageParams = Depends(page_params)
-):
+    params: PageParams = Depends(page_params),
+):    
     scripts, total = fetch_page(db.scripts, {}, params)
 
     items = []
@@ -95,7 +95,7 @@ def list_scripts(
     "",
     status_code=201,
     response_model=ScriptOut,
-    dependencies=[Depends(require_multipart)],
+    dependencies=[Depends(require_admin), Depends(require_multipart)],
     responses={
         415: {"description": "Content-Type must be multipart/form-data"}
     },
@@ -128,6 +128,7 @@ def create_script(
 @router.get(
     "/{script_id}",
     response_model=ScriptOut,
+    dependencies=[Depends(get_current_user)],
     responses={
         404: {"description": "Script not found"}
     }
@@ -139,7 +140,7 @@ def get_script(script_id: str):
 
 @router.put(
     "/{script_id}",
-    dependencies=[Depends(require_multipart)],
+    dependencies=[Depends(require_admin), Depends(require_multipart)],
     responses={
         201: {"description": "Script created"},
         204: {"description": "Script replaced"},
@@ -181,6 +182,7 @@ def replace_script(
 @router.delete(
     "/{script_id}",
     status_code=204,
+    dependencies=[Depends(require_admin)],
     responses={
         404: {"description": "Script not found"}
     }
