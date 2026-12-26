@@ -1,5 +1,5 @@
 from pydantic import BaseModel, IPvAnyAddress, Field
-
+from typing import Literal
 
 class Link(BaseModel):
     href: str
@@ -97,4 +97,20 @@ class ScriptList(BaseModel):
 
 class ComputerScripts(BaseModel):
     items: list[ScriptOut | str]
+    links: dict[str, Link]
+
+
+class TaskTarget(BaseModel):
+    id: str
+    type: Literal["computer", "cluster"]
+
+
+class TaskIn(BaseModel):
+    id_script: str
+    target: TaskTarget
+
+
+class TaskAccepted(BaseModel):
+    id: str
+    state: str
     links: dict[str, Link]

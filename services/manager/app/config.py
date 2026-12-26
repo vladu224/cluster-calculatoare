@@ -6,6 +6,7 @@ class Settings(BaseSettings):
     mongo_db: str = "cluster_db"
     auth_target: str = "auth:50051"
     scripts_dir: str = "/scripts"
+    job_status_url: str = "http://localhost:8080/api/status"
 
 
 settings = Settings()
