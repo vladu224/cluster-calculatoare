@@ -52,7 +52,7 @@ services:
       AUTH_TARGET: auth:50051
     volumes:
       - ./services/manager/app:/code/app
-      - scripts:/scripts
+      - scripts:/var/lib/lab-manager/scripts
     depends_on:
       mongo:
         condition: service_healthy

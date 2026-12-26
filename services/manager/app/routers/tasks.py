@@ -1,16 +1,21 @@
 from datetime import datetime, timezone
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 
 from app.access import check_access, get_maintainer_id
 from app.database import db
 from app.dependencies import require_json
+from app.executor_client import send_task
 from app.links import task_status_url
 from app.routers.clusters import get_cluster_or_404
 from app.routers.computers import get_computer_or_404
 from app.routers.scripts import get_script_or_404
 from app.schemas import Link, TaskAccepted, TaskIn
 from app.security import CurrentUser, require_maintainer
+
+
+log = logging.getLogger("tasks")
 
 
 router = APIRouter(
@@ -41,12 +46,17 @@ def launch_task(
 ):
     script = get_script_or_404(body.id_script)
 
+    if not script.get("is_active", False):
+        raise HTTPException(409, "Script is not active")
+
     if body.target.type == "computer":
         target = get_computer_or_404(body.target.id)
         computer_ids = [target["_id"]]
+        executor_tip = "calculator"
     else:
         target = get_cluster_or_404(body.target.id)
         computer_ids = target["id_comp"]
+        executor_tip = "cluster"
 
     check_access(user, target)
 
@@ -63,15 +73,23 @@ def launch_task(
         "id_script": script["_id"],
         "target": {
             "id": target["_id"],
-            "type": body.target.type
+            "type": body.target.type,
+            "tip": executor_tip,
+            
         },
         "date": datetime.now(timezone.utc),
         "state": "pending",
         "notification": False,
     }
-
     result = db.tasks.insert_one(document)
     task_id = str(result.inserted_id)
+
+    try:
+        reply = send_task(task_id)
+        if reply.get("status") != "accepted":
+            log.warning("executor rejected task %s: %s", task_id, reply.get("error"))
+    except (OSError, ValueError) as error:
+        log.warning("could not send task %s to the executor: %s", task_id, error)
 
     response.headers["Location"] = task_status_url(task_id)
 

@@ -6,14 +6,14 @@ class Link(BaseModel):
 
 
 class ComputerIn(BaseModel):
-    ip: IPvAnyAddress
+    IP: IPvAnyAddress
     hostname: str | None = None
     id_script: list[str] = []
 
 
 class ComputerOut(BaseModel):
     id: str
-    ip: str
+    IP: str
     hostname: str | None
     id_script: list[str]
     id_users: list[str]
