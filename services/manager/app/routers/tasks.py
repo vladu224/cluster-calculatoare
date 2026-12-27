@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from app.access import check_access, get_maintainer_id
 from app.database import db
 from app.dependencies import require_json
-from app.executor_client import send_task
+from app.executor_client import executor_available, send_task
 from app.links import task_status_url
 from app.routers.clusters import get_cluster_or_404
 from app.routers.computers import get_computer_or_404
@@ -75,7 +75,6 @@ def launch_task(
             "id": target["_id"],
             "type": body.target.type,
             "tip": executor_tip,
-            
         },
         "date": datetime.now(timezone.utc),
         "state": "pending",
@@ -84,12 +83,16 @@ def launch_task(
     result = db.tasks.insert_one(document)
     task_id = str(result.inserted_id)
 
-    try:
-        reply = send_task(task_id)
-        if reply.get("status") != "accepted":
-            log.warning("executor rejected task %s: %s", task_id, reply.get("error"))
-    except (OSError, ValueError) as error:
-        log.warning("could not send task %s to the executor: %s", task_id, error)
+    if executor_available():
+        try:
+            reply = send_task(task_id)
+            if reply.get("status") != "accepted":
+                log.warning("executor rejected task %s: %s", task_id, reply.get("error"))
+        except (OSError, ValueError) as error:
+            log.warning("could not send task %s to the executor: %s", task_id, error)
+    else:
+        log.info("dummy mode: task %s saved but not sent, executor socket not available", task_id)
+    
 
     response.headers["Location"] = task_status_url(task_id)
 

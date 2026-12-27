@@ -50,6 +50,8 @@ services:
     environment:
       MONGO_URL: mongodb://mongo:27017/?replicaSet=rs0
       AUTH_TARGET: auth:50051
+      EXECUTOR_SOCKET: /run/lab-manager/ipc/executor.sock
+      JOB_STATUS_URL: http://localhost:8080/api/status
     volumes:
       - ./services/manager/app:/code/app
       - scripts:/var/lib/lab-manager/scripts

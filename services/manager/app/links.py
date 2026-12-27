@@ -2,6 +2,7 @@ import uuid
 from app.config import settings
 
 API_ROOT = "/api/manager"
+MOCK_JOB_STATUS_URL = "http://job-status.nu-exista"
 
 
 def root_url() -> str:
@@ -49,4 +50,6 @@ def tasks_url() -> str:
 
 
 def task_status_url(task_id: str) -> str:
+    if settings.job_status_url is None:
+        return f"{MOCK_JOB_STATUS_URL}/tasks/{task_id}"
     return f"{settings.job_status_url}/tasks/{task_id}"
