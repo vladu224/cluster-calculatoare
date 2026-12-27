@@ -1,3 +1,13 @@
+x-lab-node: &lab-node
+  build: ./lab-node
+  depends_on:
+    lab-ssh-key-init:
+      condition: service_completed_successfully
+  restart: unless-stopped
+  mem_limit: 256m
+  cpus: 0.5
+  pids_limit: 128
+
 services:
   postgres:
     image: postgres:18
@@ -50,14 +60,30 @@ services:
     environment:
       MONGO_URL: mongodb://mongo:27017/?replicaSet=rs0
       AUTH_TARGET: auth:50051
+      EXECUTOR_SOCKET: /run/lab-manager/ipc/executor.sock
+      JOB_STATUS_URL: http://localhost:8080/api/status
+      MONGODB_URI: mongodb://mongo:27017/cluster_db?replicaSet=rs0
+      JOBS_COLLECTION: tasks
     volumes:
       - ./services/manager/app:/code/app
-      - scripts:/scripts
+      - scripts:/var/lib/lab-manager/scripts
+      - executor-ssh-key:/run/lab-manager/ssh:ro
+      - lab-host-keys:/var/lib/lab-manager/host-keys:ro
+    networks:
+      - default
+      - lab-net
     depends_on:
       mongo:
         condition: service_healthy
       auth:
         condition: service_started
+      lab-node-1:
+        condition: service_healthy
+      lab-node-2:
+        condition: service_healthy
+      lab-node-3:
+        condition: service_healthy
+    restart: unless-stopped
 
   gateway:
     image: nginx:alpine
@@ -68,7 +94,60 @@ services:
     depends_on:
       - manager
 
+  lab-ssh-key-init:
+    build: ./lab-node
+    entrypoint: ["/init-executor-key.sh"]
+    volumes:
+      - executor-ssh-key:/executor-key
+    network_mode: none
+    restart: "no"
+
+  lab-node-1:
+    <<: *lab-node
+    hostname: node-1
+    environment:
+      LAB_NODE_ID: node-1
+    volumes:
+      - executor-ssh-key:/executor-key:ro
+      - lab-host-keys:/host-keys
+    networks:
+      lab-net:
+        ipv4_address: 10.89.0.11
+
+  lab-node-2:
+    <<: *lab-node
+    hostname: node-2
+    environment:
+      LAB_NODE_ID: node-2
+    volumes:
+      - executor-ssh-key:/executor-key:ro
+      - lab-host-keys:/host-keys
+    networks:
+      lab-net:
+        ipv4_address: 10.89.0.12
+
+  lab-node-3:
+    <<: *lab-node
+    hostname: node-3
+    environment:
+      LAB_NODE_ID: node-3
+    volumes:
+      - executor-ssh-key:/executor-key:ro
+      - lab-host-keys:/host-keys
+    networks:
+      lab-net:
+        ipv4_address: 10.89.0.13
+
+networks:
+  lab-net:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.89.0.0/24
+
 volumes:
   pgdata:
   mongodata:
   scripts:
+  executor-ssh-key:
+  lab-host-keys:

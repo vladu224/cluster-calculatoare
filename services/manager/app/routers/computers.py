@@ -29,7 +29,7 @@ router = APIRouter(
 def to_computer_out(computer: dict) -> ComputerOut:
     return ComputerOut(
         id=str(computer["_id"]),
-        ip=computer["ip"],
+        IP=computer["IP"],
         hostname=computer.get("hostname"),
         id_script=to_strings(computer["id_script"]),
         id_users=to_strings(computer["id_users"]),
@@ -73,7 +73,7 @@ def build_document(
     user_ids: list[ObjectId]
 ) -> dict:
     document = {
-        "ip": str(body.ip),
+        "IP": str(body.IP),
         "id_script": script_ids,
         "id_users": user_ids
     }
