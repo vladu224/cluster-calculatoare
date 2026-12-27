@@ -6,6 +6,8 @@ The platform manages Linux computers (simulated with Docker containers), grouped
 
 ## Architecture
 
+This is the full design. See [Status](#status) for what is built so far.
+
 ```mermaid
 flowchart TB
     SPA["ReactJS SPA"]
@@ -48,7 +50,7 @@ Dashed = provided by the course.
 | Job Status | Task history, results, live notifications | 8001 |
 | ReactJS SPA | User interface | 5173 |
 
-During development, Job Management is reached through a temporary Nginx gateway on port 8080.
+During development, Job Management is reached only through a temporary Nginx gateway: http://localhost:8080/api/manager/.
 
 **Stack:** Python 3.12, FastAPI, gRPC, PostgreSQL 18, MongoDB 8, React + TypeScript, Docker Compose.
 
@@ -58,6 +60,20 @@ During development, Job Management is reached through a temporary Nginx gateway 
 | --- | --- |
 | Administrator | Manage accounts, computers, clusters and scripts; assign maintainers. Cannot launch tasks. |
 | Maintainer | Launch tasks on assigned computers and clusters, see their own history, receive notifications. |
+
+## Job Management API
+
+All routes are under `/api/manager` and need `Authorization: Bearer <token>`. They are administrator-only for now.
+
+| Resource | Routes |
+| --- | --- |
+| Computers | `/computers`, `/computers/{id}`, `/computers/{id}/scripts` |
+| Clusters | `/clusters`, `/clusters/{id}`, `/clusters/{id}/computers/{computer_id}`, `/clusters/{id}/scripts/{script_id}` |
+| Scripts | `/scripts`, `/scripts/{id}` (file upload, stored on the `scripts` volume) |
+| Assignments | `/computers/{id}/users/{uid}`, `/clusters/{id}/users/{uid}` |
+| Users | `/users`, `/users/{id}` |
+
+Full documentation, with the backend running: http://localhost:8080/api/manager/docs
 
 ## Run
 
@@ -81,7 +97,7 @@ During development, Job Management is reached through a temporary Nginx gateway 
    bash scripts/add_first_admin.sh
    ```
 
-4. Start the frontend:
+4. Start the frontend (still the Vite template):
 
    ```bash
    cd frontend
@@ -89,12 +105,20 @@ During development, Job Management is reached through a temporary Nginx gateway 
    npm run dev
    ```
 
-Job Management API docs: http://localhost:8080/api/manager/docs
+To log in and manage accounts from the terminal, use the console client:
+
+```bash
+pip install ./libs/auth_client
+python clients/auth_console/main.py
+```
 
 ## Status
 
 - [x] A&A Services
-- [ ] Job Management (moving to MongoDB)
+- [ ] Job Management
+  - [x] Computers, clusters, scripts, assignments, users
+  - [ ] Maintainer access to their assigned computers and clusters, and to scripts
+  - [ ] Launching tasks (`POST /tasks`)
 - [ ] Job Status
 - [ ] SSH executor and Linux nodes
 - [ ] Frontend

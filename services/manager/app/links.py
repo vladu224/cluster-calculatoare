@@ -29,3 +29,15 @@ def users_url() -> str:
 
 def user_url(user_id: str) -> str:
     return f"{API_ROOT}/users/{user_id}"
+
+
+def scripts_url() -> str:
+    return f"{API_ROOT}/scripts"
+
+
+def script_url(script_id: str) -> str:
+    return f"{API_ROOT}/scripts/{script_id}"
+
+
+def computer_scripts_url(computer_id: str) -> str:
+    return f"{API_ROOT}/computers/{computer_id}/scripts"

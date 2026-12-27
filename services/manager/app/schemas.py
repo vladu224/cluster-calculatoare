@@ -75,3 +75,26 @@ class UserList(BaseModel):
     total_items: int
     total_pages: int
     links: dict[str, Link]
+
+
+class ScriptOut(BaseModel):
+    id: str
+    name: str
+    store_path: str
+    store_comp: str
+    is_active: bool
+    links: dict[str, Link]
+
+
+class ScriptList(BaseModel):
+    items: list[ScriptOut]
+    page: int
+    items_per_page: int
+    total_items: int
+    total_pages: int
+    links: dict[str, Link]
+
+
+class ComputerScripts(BaseModel):
+    items: list[ScriptOut | str]
+    links: dict[str, Link]

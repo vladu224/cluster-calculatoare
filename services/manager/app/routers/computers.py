@@ -1,22 +1,24 @@
-from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException, Response
-from pymongo.errors import DuplicateKeyError
 from uuid import UUID
 
-from app.database import db, to_object_id, to_strings, client
-from app.links import computer_url, computers_url
-from app.pagination import PageParams, fetch_page, page_links, page_params, total_pages
-from app.schemas import ComputerIn, ComputerList, ComputerOut, Link, AssignmentIn
-from app.security import require_admin
+from bson import ObjectId
+from fastapi import APIRouter, Depends, HTTPException, Response, Query
+from pymongo.errors import DuplicateKeyError
+
+from app.access import check_access, list_query
+from app.mongo_user import get_or_create_user
 from app.dependencies import require_json
-from app.assignments import get_or_create_user
+from app.database import db, to_object_id, to_strings, client
+from app.links import computer_url, computers_url, computer_scripts_url
+from app.pagination import PageParams, fetch_page, page_links, page_params, total_pages
+from app.routers.scripts import to_script_out
+from app.schemas import ComputerIn, ComputerList, ComputerOut, Link, AssignmentIn, ComputerScripts
+from app.security import CurrentUser, get_current_user, require_admin
 
 
 
 router = APIRouter(
     prefix="/computers",
     tags=["computers"],
-    dependencies=[Depends(require_admin)],
     responses={
         401: {"description": "Missing or invalid token"},
         403: {"description": "Administrator role required"},
@@ -92,9 +94,15 @@ def is_in_cluster(computer_id: ObjectId) -> bool:
     response_model=ComputerList
 )
 def list_computers(
-    params: PageParams = Depends(page_params)
+    params: PageParams = Depends(page_params),
+    user: CurrentUser = Depends(get_current_user)
 ):
-    computers, total = fetch_page(db.computers, {}, params)
+    query = list_query(user)
+    if query is None:
+        computers = []
+        total = 0
+    else:
+        computers, total = fetch_page(db.computers, query, params)
 
     items = []
     for computer in computers:
@@ -114,7 +122,7 @@ def list_computers(
     "",
     status_code=201,
     response_model=ComputerOut,
-    dependencies=[Depends(require_json)],
+    dependencies=[Depends(require_admin), Depends(require_json)],
     responses={
         409: {"description": "IP or hostname already in use"},
         415: {"description": "Content-Type must be application/json"},
@@ -143,14 +151,18 @@ def create_computer(
         404: {"description": "Computer not found"}
     }
 )
-def get_computer(computer_id: str):
+def get_computer(
+    computer_id: str,
+    user: CurrentUser = Depends(get_current_user),
+):
     computer = get_computer_or_404(computer_id)
+    check_access(user, computer)
     return to_computer_out(computer)
 
 
 @router.put(
     "/{computer_id}",
-    dependencies=[Depends(require_json)],
+    dependencies=[Depends(require_admin), Depends(require_json)],
     responses={
         201: {"description": "Computer created"},
         204: {"description": "Computer replaced"},
@@ -192,6 +204,7 @@ def replace_computer(
 @router.delete(
     "/{computer_id}",
     status_code=204,
+    dependencies=[Depends(require_admin)],
     responses={404: {"description": "Computer not found"}},
 )
 def delete_computer(
@@ -214,7 +227,7 @@ def delete_computer(
 
 @router.put(
     "/{computer_id}/users/{id_user_grpc}",
-    dependencies=[Depends(require_json)],
+    dependencies=[Depends(require_admin), Depends(require_json)],
     responses={
         201: {"description": "Maintainer assigned"},
         204: {"description": "Maintainer already assigned"},
@@ -254,6 +267,7 @@ def assign_user_to_computer(
 @router.delete(
     "/{computer_id}/users/{id_user_grpc}",
     status_code=204,
+    dependencies=[Depends(require_admin)],
     responses={
         404: {"description": "Computer not found or maintainer not assigned"}
     }
@@ -283,3 +297,42 @@ def unassign_user_from_computer(
             )
 
     return Response(status_code=204)
+
+
+@router.get(
+    "/{computer_id}/scripts",
+    response_model=ComputerScripts,
+    responses={
+        404: {"description": "Computer not found"}
+    },
+)
+def list_computer_scripts(
+    computer_id: str,
+    is_active: bool | None = Query(None),
+    verbose: bool | None = Query(False),
+    user: CurrentUser = Depends(get_current_user),
+):
+    computer = get_computer_or_404(computer_id)
+    check_access(user, computer)
+
+    items = []
+    for script_id in computer["id_script"]:
+        script = db.scripts.find_one({"_id": script_id})
+        if script is None:
+            continue
+
+        if is_active is not None and script.get("is_active", False) != is_active:
+            continue
+
+        if verbose is None:
+            items.append(str(script["_id"]))
+        else:
+            items.append(to_script_out(script))
+
+    return ComputerScripts(
+        items=items,
+        links={
+            "self": Link(href=computer_scripts_url(computer_id)),
+            "parent": Link(href=computer_url(computer_id))
+        },
+    )
