@@ -1,31 +1,31 @@
-# Cluster Management Platform
+# Platformă de gestiune a clusterelor
 
-Lab project for **Programare Orientată pe Servicii** (TI, year IV, TUIAȘI, 2026–2027).
+Proiect de laborator pentru **Programare Orientată pe Servicii** (TI, anul IV, TUIAȘI, 2026–2027).
 
-The platform manages Linux computers (simulated with Docker containers), grouped into clusters, and runs scripts on them asynchronously over SSH.
+Platforma gestionează calculatoare Linux (simulate cu containere Docker), grupate în clustere, și rulează scripturi pe ele, asincron, prin SSH.
 
-## Architecture
+## Arhitectură
 
-This is the full design. See [Status](#status) for what is built so far.
+Diagrama arată designul complet. Vezi [Stadiu](#stadiu) pentru ce este implementat până acum.
 
 ```mermaid
 flowchart TB
     SPA["ReactJS SPA"]
 
     AUTH["A&A Services<br/>gRPC + gRPC-Web"]
-    PG[("PostgreSQL<br/>accounts")]
+    PG[("PostgreSQL<br/>conturi")]
     STATUS["Job Status<br/>/api/status"]
-    MONGO[("MongoDB<br/>task data")]
+    MONGO[("MongoDB<br/>date despre task-uri")]
 
     subgraph MANAGER["Job Management · /api/manager"]
-        ROUTES["/computers · /clusters<br/>/scripts · /users<br/>/tasks · assignments"]
+        ROUTES["/computers · /clusters<br/>/scripts · /users<br/>/tasks · asignări"]
         SSH["SSH executor"]
     end
 
-    subgraph NET["Isolated network"]
-        N1["Linux node 1"]
-        N2["Linux node 2"]
-        N3["Linux node 3"]
+    subgraph NET["Rețea izolată"]
+        N1["Nod Linux 1"]
+        N2["Nod Linux 2"]
+        N3["Nod Linux 3"]
     end
 
     SPA -->|gRPC-Web| AUTH
@@ -33,51 +33,67 @@ flowchart TB
     SPA -->|REST + WebSocket| STATUS
     MANAGER --> AUTH
     AUTH --> PG
-    MANAGER -->|writes| MONGO
-    STATUS -->|reads| MONGO
+    MANAGER -->|scrie| MONGO
+    STATUS -->|citește| MONGO
     SSH -->|SSH| NET
 
     classDef provided stroke-dasharray: 5 5
     class SSH,N1,N2,N3 provided
 ```
 
-Dashed = provided by the course.
+Componentele cu linie punctată sunt furnizate de curs.
 
-| Module | Responsibility | Port |
+| Modul | Responsabilitate | Port |
 | --- | --- | --- |
-| A&A Services | Accounts, login, tokens | 50051 (gRPC), 8081 (gRPC-Web) |
-| Job Management | Computers, clusters, scripts, assignments, launching tasks | 8000 |
-| Job Status | Task history, results, live notifications | 8001 |
-| ReactJS SPA | User interface | 5173 |
+| A&A Services | Conturi, autentificare, token-uri | 50051 (gRPC), 8081 (gRPC-Web) |
+| Job Management | Calculatoare, clustere, scripturi, asignări, lansarea task-urilor | 8000 (nginx) |
+| Job Status | Istoricul task-urilor, rezultate, notificări live | 8000 (nginx) |
+| ReactJS SPA | Interfața cu utilizatorul | 5173 |
 
-During development, Job Management is reached only through a temporary Nginx gateway: http://localhost:8080/api/manager/.
+În dezvoltare, ambele servicii REST sunt accesate printr-un gateway Nginx temporar, pe portul 8080:
 
-**Stack:** Python 3.12, FastAPI, gRPC, PostgreSQL 18, MongoDB 8, React + TypeScript, Docker Compose.
+- Job Management: http://localhost:8080/api/manager/
+- Job Status: http://localhost:8080/api/status/
 
-## Roles
+SSH executor rulează în containerul Job Management. Cele trei noduri Linux (`10.89.0.11`–`13`) se află în rețeaua izolată `lab-net`, accesibilă doar din Job Management.
 
-| Role | Can do |
+**Tehnologii:** Python 3.12, FastAPI, gRPC, PostgreSQL 18, MongoDB 8, React + TypeScript, Docker Compose.
+
+## Roluri
+
+| Rol | Ce poate face |
 | --- | --- |
-| Administrator | Manage accounts, computers, clusters and scripts; assign maintainers. Cannot launch tasks. |
-| Maintainer | Launch tasks on assigned computers and clusters, see their own history, receive notifications. |
+| Administrator | Gestionează conturile, calculatoarele, clusterele și scripturile; asignează maintaineri. Nu poate lansa task-uri. |
+| Maintainer | Lansează task-uri pe calculatoarele și clusterele asignate, își vede propriul istoric, primește notificări. |
 
-## Job Management API
+## API Job Management
 
-All routes are under `/api/manager` and need `Authorization: Bearer <token>`. They are administrator-only for now.
+Toate rutele sunt sub `/api/manager` și necesită `Authorization: Bearer <token>`.
 
-| Resource | Routes |
-| --- | --- |
-| Computers | `/computers`, `/computers/{id}`, `/computers/{id}/scripts` |
-| Clusters | `/clusters`, `/clusters/{id}`, `/clusters/{id}/computers/{computer_id}`, `/clusters/{id}/scripts/{script_id}` |
-| Scripts | `/scripts`, `/scripts/{id}` (file upload, stored on the `scripts` volume) |
-| Assignments | `/computers/{id}/users/{uid}`, `/clusters/{id}/users/{uid}` |
-| Users | `/users`, `/users/{id}` |
+| Resursă | Rute | Acces |
+| --- | --- | --- |
+| Calculatoare | `/computers`, `/computers/{id}`, `/computers/{id}/scripts` | Administratorul gestionează; maintainerul le vede pe cele asignate |
+| Clustere | `/clusters`, `/clusters/{id}`, `/clusters/{id}/computers/{computer_id}`, `/clusters/{id}/scripts/{script_id}` | Administratorul gestionează; maintainerul le vede pe cele asignate |
+| Scripturi | `/scripts`, `/scripts/{id}` (încărcare de fișier, salvat în volumul `scripts`) | Administratorul gestionează; ambele roluri le pot vedea |
+| Asignări | `/computers/{id}/users/{uid}`, `/clusters/{id}/users/{uid}` | Administrator |
+| Utilizatori | `/users`, `/users/{id}` | Administrator |
+| Task-uri | `POST /tasks` (răspunde cu `202` și un `Location` în Job Status) | Maintainer, pe țintele asignate |
 
-Full documentation, with the backend running: http://localhost:8080/api/manager/docs
+Documentația completă: http://localhost:8080/api/manager/docs
 
-## Run
+## API Job Status
 
-1. Create `.env` in the project root:
+Toate rutele sunt sub `/api/status` și necesită `Authorization: Bearer <token>`.
+
+| Resursă | Rute | Acces |
+| --- | --- | --- |
+| Task-uri | `/tasks`, `/tasks/{id}` (stare, status și rezultate pe fiecare calculator) | Administratorul le vede pe toate; maintainerul doar pe ale lui |
+
+Documentația completă: http://localhost:8080/api/status/docs
+
+## Rulare
+
+1. Creează `.env` în rădăcina proiectului:
 
    ```env
    POSTGRES_USER=admin
@@ -85,19 +101,19 @@ Full documentation, with the backend running: http://localhost:8080/api/manager/
    JWT_SECRET=change-me-to-a-long-random-string
    ```
 
-2. Start the backend:
+2. Pornește backend-ul (bazele de date, A&A, cele două servicii REST, gateway-ul, executorul și nodurile Linux):
 
    ```bash
    docker compose up --build -d
    ```
 
-3. Add the administrator (first run only; `admin` / `Admin123!`):
+3. Adaugă administratorul (doar la prima rulare; `admin` / `Admin123!`):
 
    ```bash
    bash scripts/add_first_admin.sh
    ```
 
-4. Start the frontend (still the Vite template):
+4. Pornește frontend-ul (încă este șablonul Vite):
 
    ```bash
    cd frontend
@@ -105,20 +121,20 @@ Full documentation, with the backend running: http://localhost:8080/api/manager/
    npm run dev
    ```
 
-To log in and manage accounts from the terminal, use the console client:
+Pentru autentificare și gestiunea conturilor din terminal, folosește clientul de consolă:
 
 ```bash
 pip install ./libs/auth_client
 python clients/auth_console/main.py
 ```
 
-## Status
+## Stadiu
 
 - [x] A&A Services
-- [ ] Job Management
-  - [x] Computers, clusters, scripts, assignments, users
-  - [ ] Maintainer access to their assigned computers and clusters, and to scripts
-  - [ ] Launching tasks (`POST /tasks`)
+- [x] Job Management: calculatoare, clustere, scripturi, asignări, utilizatori, acces pentru maintaineri, lansarea task-urilor
+- [x] SSH executor și noduri Linux
 - [ ] Job Status
-- [ ] SSH executor and Linux nodes
+  - [x] Lista task-urilor și detaliile unui task
+  - [ ] Paginare
+  - [ ] Notificări prin WebSocket
 - [ ] Frontend
