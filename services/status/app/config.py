@@ -1,0 +1,10 @@
+from pydantic_settings import BaseSettings
+
+
+class Settings(BaseSettings):
+    mongo_url: str = "mongodb://mongo:27017/?replicaSet=rs0"
+    mongo_db: str = "cluster_db"
+    auth_target: str = "auth:50051"
+
+
+settings = Settings()
