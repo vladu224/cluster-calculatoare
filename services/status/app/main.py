@@ -4,9 +4,11 @@ from app.security import CurrentUser, get_current_user
 
 from app.database import db
 from app.links import API_ROOT, root_url, tasks_url
+from app.routers import tasks
 
 
 app = FastAPI(title="Job Status Service", root_path=API_ROOT)
+app.include_router(tasks.router)
 
 
 @app.get("/")
