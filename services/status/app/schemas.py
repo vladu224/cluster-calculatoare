@@ -26,3 +26,21 @@ class TaskSummary(BaseModel):
 class TaskList(BaseModel):
     items: list[TaskSummary]
     links: dict[str, Link]
+
+
+class TaskResult(BaseModel):
+    id_comp: str
+    IP: str | None = None
+    hostname: str | None = None
+    status: str
+    exit_code: int | None = None
+    stdout: str = ""
+    stderr: str = ""
+    output_truncated: bool = False
+    started: datetime | None = None
+    finished: datetime | None = None
+
+
+class TaskDetails(TaskSummary):
+    results: list[TaskResult] = []
+    

@@ -1,4 +1,5 @@
 from bson import ObjectId
+from fastapi import HTTPException
 
 from auth_client import Role
 
@@ -26,3 +27,11 @@ def task_query(user: CurrentUser) -> dict | None:
         return None
 
     return {"id_user": maintainer_id}
+
+
+def check_task_access(user: CurrentUser, task: dict):
+    if is_admin(user):
+        return
+    maintainer_id = get_maintainer_id(user)
+    if maintainer_id is None or task["id_user"] != maintainer_id:
+        raise HTTPException(403, "This task was launched my another user")
