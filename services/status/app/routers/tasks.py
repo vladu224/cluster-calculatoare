@@ -1,8 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.access import check_task_access, task_query
 from app.database import db, to_object_id
 from app.links import task_url, tasks_url
+from app.pagination import PageParams, fetch_page, page_links, page_params
 from app.schemas import Link, TaskList, TaskSummary, TaskTarget, TaskResult, TaskDetails
 from app.security import CurrentUser, get_current_user
 
@@ -94,19 +97,31 @@ def to_task_details(task: dict) -> TaskDetails:
     response_model=TaskList
 )
 def list_tasks(
+    state: Literal["pending", "active", "finished"] | None = Query(None),
+    status: Literal["succeeded", "failed", "partial", "error"] | None = Query(None),
+    params: PageParams = Depends(page_params),
     user: CurrentUser = Depends(get_current_user)
 ):
     query = task_query(user)
-    items = []
+    tasks = []
+    total = 0
     if query is not None:
-        for task in db.tasks.find(query).sort("_id"):
-            items.append(to_task_summary(task))
+        if state is not None:
+            query["state"] = state
+        if status is not None:
+            query["status"] = status
+        tasks, total = fetch_page(db.tasks, query, params)
+
+    items = []
+    for task in tasks:
+        items.append(to_task_summary(task))
+
+    filters = {"state": state, "status": status}
+    links = page_links(tasks_url(), params, total, filters)
 
     return TaskList(
         items=items,
-        links={
-            "self": Link(href=tasks_url())
-        }
+        links=links,
     )
 
 
