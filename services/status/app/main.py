@@ -1,6 +1,4 @@
-from fastapi import Depends, FastAPI
-
-from app.security import CurrentUser, get_current_user
+from fastapi import FastAPI
 
 from app.database import db
 from app.links import API_ROOT, root_url, tasks_url
@@ -28,8 +26,3 @@ def health():
     return {
         "status": "ok"
     }
-
-
-@app.get("/me")
-def me(user: CurrentUser = Depends(get_current_user)):
-    return user

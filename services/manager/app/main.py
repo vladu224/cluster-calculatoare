@@ -1,13 +1,12 @@
 import logging
 
 from contextlib import asynccontextmanager
-from fastapi import Depends, FastAPI
+from fastapi import FastAPI
 
 from app.config import settings
 from app.database import create_indexes, db
 from app.executor_client import executor_available
 from app.links import API_ROOT, root_url, computers_url, clusters_url, users_url, tasks_url
-from app.security import CurrentUser, get_current_user
 from app.routers import computers, clusters, users, scripts, tasks
 
 
@@ -59,12 +58,4 @@ def health():
     return {
         "status": "ok",
         "service": "manager"
-    }
-
-
-@app.get("/me")
-def me(user: CurrentUser = Depends(get_current_user)):
-    return {
-        "id": str(user.id),
-        "role": user.role.value
     }

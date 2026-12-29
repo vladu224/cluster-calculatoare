@@ -88,6 +88,14 @@ async def wait_for_next_poll(websocket: WebSocket):
     "/session",
     status_code=201,
     response_model=NotificationSession,
+    description=(
+        "Opens a notification session for a maintainer. "
+        "Then connect to the WebSocket at links.websocket "
+        "(ws://localhost:8080/api/status/notifications/ws?session_token=...). "
+        "The session token works only once. "
+        "For each new state of one of your tasks, the server sends {id, state, links.self}; "
+        "when the state is finished, it also sends status."
+    ),
     responses={
         404: {"description": "Maintainer has no document in the users collection"},
     },
