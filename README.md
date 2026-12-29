@@ -79,7 +79,7 @@ Toate rutele sunt sub `/api/manager` și necesită `Authorization: Bearer <token
 | Utilizatori | `/users`, `/users/{id}` | Administrator |
 | Task-uri | `POST /tasks` (răspunde cu `202` și un `Location` în Job Status) | Maintainer, pe țintele asignate |
 
-Documentația completă: http://localhost:8080/api/manager/docs
+Documentația completă: http://localhost:8080/api/manager/docs (contractul OpenAPI exportat: `openapi.json`)
 
 ## API Job Status
 
@@ -87,9 +87,15 @@ Toate rutele sunt sub `/api/status` și necesită `Authorization: Bearer <token>
 
 | Resursă | Rute | Acces |
 | --- | --- | --- |
-| Task-uri | `/tasks`, `/tasks/{id}` (stare, status și rezultate pe fiecare calculator) | Administratorul le vede pe toate; maintainerul doar pe ale lui |
+| Task-uri | `/tasks` (paginat cu `?page=&items_per_page=`), `/tasks/{id}` (stare, status și rezultate pe fiecare calculator) | Administratorul le vede pe toate; maintainerul doar pe ale lui |
+| Notificări | `POST /notifications/session`, `/notifications/ws?session_token=` (WebSocket) | Maintainer |
 
-Documentația completă: http://localhost:8080/api/status/docs
+Notificările live funcționează în doi pași:
+
+1. Maintainerul cere o sesiune cu `POST /notifications/session` (cu token-ul în `Authorization`) și primește un `session_token` de unică folosință, împreună cu link-ul WebSocket.
+2. Se conectează la `ws://localhost:8080/api/status/notifications/ws?session_token=...`. Serviciul trimite câte un mesaj la fiecare schimbare de stare a task-urilor lui (`pending`, `active`, `finished`, cu `status` la final) și le marchează cu `notification: true`.
+
+Documentația completă: http://localhost:8080/api/status/docs (contractul OpenAPI exportat: `openapi-status.json`)
 
 ## Rulare
 
@@ -133,8 +139,5 @@ python clients/auth_console/main.py
 - [x] A&A Services
 - [x] Job Management: calculatoare, clustere, scripturi, asignări, utilizatori, acces pentru maintaineri, lansarea task-urilor
 - [x] SSH executor și noduri Linux
-- [ ] Job Status
-  - [x] Lista task-urilor și detaliile unui task
-  - [ ] Paginare
-  - [ ] Notificări prin WebSocket
+- [x] Job Status: lista paginată a task-urilor, detaliile unui task, notificări prin WebSocket
 - [ ] Frontend
