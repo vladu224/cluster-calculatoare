@@ -14,12 +14,10 @@ class TaskTarget(BaseModel):
 
 class TaskSummary(BaseModel):
     id: str
-    id_script: str
+    username: str | None = None
     target: TaskTarget
-    date: datetime
     state: str
     status: str | None = None
-    message: str | None = None
     links: dict[str, Link]
 
 
@@ -41,6 +39,14 @@ class TaskResult(BaseModel):
     finished: datetime | None = None
 
 
-class TaskDetails(TaskSummary):
+class TaskDetails(BaseModel):
+    id: str
+    username: str | None = None
+    id_script: str
+    target: TaskTarget
+    date: datetime | None = None
+    state: str
+    status: str | None = None
+    message: str | None = None
     results: list[TaskResult] = []
-    
+    links: dict[str, Link]
