@@ -12,7 +12,7 @@ def is_admin(user: CurrentUser) -> bool:
 
 
 def get_maintainer_id(user: CurrentUser) -> ObjectId | None:
-    mongo_user = db.user.find_one({"id_user_grpc": str(user.id)})
+    mongo_user = db.users.find_one({"id_user_grpc": str(user.id)})
     if mongo_user is None:
         return None
     return mongo_user["_id"]
@@ -34,4 +34,4 @@ def check_task_access(user: CurrentUser, task: dict):
         return
     maintainer_id = get_maintainer_id(user)
     if maintainer_id is None or task["id_user"] != maintainer_id:
-        raise HTTPException(403, "This task was launched my another user")
+        raise HTTPException(403, "This task was launched by another user")

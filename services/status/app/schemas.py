@@ -50,3 +50,8 @@ class TaskDetails(BaseModel):
     message: str | None = None
     results: list[TaskResult] = []
     links: dict[str, Link]
+
+
+class NotificationSession(BaseModel):
+    session_token: str
+    links: dict[str, Link]
