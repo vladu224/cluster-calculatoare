@@ -17,7 +17,7 @@ def get_maintainer_id(user: CurrentUser) -> ObjectId | None:
     return document["_id"]
 
 
-def list_query(user: CurrentUser) -> dict | None:
+def get_query(user: CurrentUser) -> list[dict] | None:
     if is_admin(user):
         return {}
 
@@ -25,7 +25,14 @@ def list_query(user: CurrentUser) -> dict | None:
     if maintainer_id is None:
         return None
 
-    return {"id_users": maintainer_id}
+    filters = {
+        "$or": [
+            {"id_users": maintainer_id},
+            {"id_users": []}
+        ]
+    }
+
+    return filters
 
 
 def check_access(user: CurrentUser, document: dict) -> None:

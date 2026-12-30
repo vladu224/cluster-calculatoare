@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pymongo.errors import DuplicateKeyError
 from uuid import UUID
 
-from app.access import check_access, list_query
+from app.access import check_access, get_query
 from app.database import db, to_object_id, to_strings, client
 from app.dependencies import require_json
 from app.links import cluster_url, clusters_url
@@ -83,7 +83,7 @@ def list_clusters(
     params: PageParams = Depends(page_params),
     user: CurrentUser = Depends(get_current_user),
 ):
-    query = list_query(user)
+    query = get_query(user)
     if query is None:
         clusters = []
         total = 0

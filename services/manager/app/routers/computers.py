@@ -4,7 +4,7 @@ from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Response, Query
 from pymongo.errors import DuplicateKeyError
 
-from app.access import check_access, list_query
+from app.access import check_access, get_query
 from app.mongo_user import get_or_create_user
 from app.dependencies import require_json
 from app.database import db, to_object_id, to_strings, client
@@ -97,7 +97,7 @@ def list_computers(
     params: PageParams = Depends(page_params),
     user: CurrentUser = Depends(get_current_user)
 ):
-    query = list_query(user)
+    query = get_query(user)
     if query is None:
         computers = []
         total = 0
