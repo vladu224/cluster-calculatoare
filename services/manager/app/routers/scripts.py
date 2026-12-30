@@ -9,7 +9,7 @@ from app.dependencies import require_multipart
 from app.links import script_url, scripts_url
 from app.pagination import PageParams, fetch_page, page_links, page_params, total_pages
 from app.schemas import Link, ScriptList, ScriptOut
-from app.security import CurrentUser, get_current_user, require_admin
+from app.security import get_current_user, require_admin
 
 
 router = APIRouter(
@@ -48,7 +48,7 @@ def get_script_or_404(script_id: str) -> dict:
     return script
 
 
-def check_store_comp(store_comp: str) -> None:
+def check_store_comp_correct_layout(store_comp: str) -> None:
     if not store_comp.startswith("/"):
         raise HTTPException(422, "store_comp must be an absolute path")
 
@@ -107,8 +107,8 @@ def create_script(
     is_active: bool = Form(False),
     file: UploadFile = File()
 ):
-    check_store_comp(store_comp)
-
+    check_store_comp_correct_layout(store_comp)
+    
     script_id = ObjectId()
     store_path = save_file(script_id, file)
 
@@ -158,7 +158,7 @@ def replace_script(
     if object_id is None:
         raise HTTPException(422, "Invalid script id")
 
-    check_store_comp(store_comp)
+    check_store_comp_correct_layout(store_comp)
 
     existing = db.scripts.find_one({"_id": object_id})
     if existing is not None:

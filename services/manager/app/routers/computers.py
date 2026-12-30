@@ -4,7 +4,7 @@ from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Response, Query
 from pymongo.errors import DuplicateKeyError
 
-from app.access import check_access, list_query
+from app.access import check_access, get_query
 from app.mongo_user import get_or_create_user
 from app.dependencies import require_json
 from app.database import db, to_object_id, to_strings, client
@@ -21,7 +21,7 @@ router = APIRouter(
     tags=["computers"],
     responses={
         401: {"description": "Missing or invalid token"},
-        403: {"description": "Administrator role required"},
+        403: {"description": "Administrator role required, or not assigned to this computer"},
     },
 )
 
@@ -97,7 +97,7 @@ def list_computers(
     params: PageParams = Depends(page_params),
     user: CurrentUser = Depends(get_current_user)
 ):
-    query = list_query(user)
+    query = get_query(user)
     if query is None:
         computers = []
         total = 0
@@ -280,7 +280,7 @@ def unassign_user_from_computer(
 
     user = db.users.find_one({"id_user_grpc": str(id_user_grpc)})
     if user is None or user["_id"] not in computer["id_users"]:
-        raise HTTPException(404, "Maintainer doesn't exists or is not assigned to this computer")
+        raise HTTPException(404, "Maintainer doesn't exist or is not assigned to this computer")
 
     with client.start_session() as session:
         with session.start_transaction():
@@ -309,7 +309,7 @@ def unassign_user_from_computer(
 def list_computer_scripts(
     computer_id: str,
     is_active: bool | None = Query(None),
-    verbose: bool | None = Query(False),
+    verbose: bool = Query(False),
     user: CurrentUser = Depends(get_current_user),
 ):
     computer = get_computer_or_404(computer_id)
@@ -324,10 +324,10 @@ def list_computer_scripts(
         if is_active is not None and script.get("is_active", False) != is_active:
             continue
 
-        if verbose is None:
-            items.append(str(script["_id"]))
-        else:
+        if verbose:
             items.append(to_script_out(script))
+        else:
+            items.append(str(script["_id"]))            
 
     return ComputerScripts(
         items=items,
