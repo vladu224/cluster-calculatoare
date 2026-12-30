@@ -21,7 +21,7 @@ router = APIRouter(
     tags=["computers"],
     responses={
         401: {"description": "Missing or invalid token"},
-        403: {"description": "Administrator role required"},
+        403: {"description": "Administrator role required, or not assigned to this computer"},
     },
 )
 
@@ -280,7 +280,7 @@ def unassign_user_from_computer(
 
     user = db.users.find_one({"id_user_grpc": str(id_user_grpc)})
     if user is None or user["_id"] not in computer["id_users"]:
-        raise HTTPException(404, "Maintainer doesn't exists or is not assigned to this computer")
+        raise HTTPException(404, "Maintainer doesn't exist or is not assigned to this computer")
 
     with client.start_session() as session:
         with session.start_transaction():
@@ -309,7 +309,7 @@ def unassign_user_from_computer(
 def list_computer_scripts(
     computer_id: str,
     is_active: bool | None = Query(None),
-    verbose: bool | None = Query(False),
+    verbose: bool = Query(False),
     user: CurrentUser = Depends(get_current_user),
 ):
     computer = get_computer_or_404(computer_id)
