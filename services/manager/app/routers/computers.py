@@ -324,10 +324,10 @@ def list_computer_scripts(
         if is_active is not None and script.get("is_active", False) != is_active:
             continue
 
-        if verbose is None:
-            items.append(str(script["_id"]))
-        else:
+        if verbose:
             items.append(to_script_out(script))
+        else:
+            items.append(str(script["_id"]))            
 
     return ComputerScripts(
         items=items,

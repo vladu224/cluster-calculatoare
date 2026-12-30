@@ -216,16 +216,19 @@ def add_computer_to_cluster(
     cluster = get_cluster_or_404(cluster_id)
     computer = get_computer_or_404(computer_id)
 
-    computer_cluster = db.clusters.find_one({"id_comp": computer["_id"]})
-    if computer_cluster is not None:
-        if computer_cluster["_id"] == cluster["_id"]:
+    cluster_of_computer = db.clusters.find_one({"id_comp": computer["_id"]})
+    if cluster_of_computer is not None:
+        if cluster_of_computer["_id"] == cluster["_id"]:
             return Response(status_code=204)
         raise HTTPException(409, "Computer already belongs to another cluster")
 
     if not has_same_scripts(computer, cluster):
         raise HTTPException(409, "Computer has different scripts than the cluster")
 
-    db.clusters.update_one({"_id": cluster["_id"]}, {"$push": {"id_comp": computer["_id"]}})
+    db.clusters.update_one(
+        {"_id": cluster["_id"]},
+        {"$push": {"id_comp": computer["_id"]}}
+    )
     return Response(status_code=201)
 
 
